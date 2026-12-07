@@ -44,14 +44,14 @@ Building the Firmware
 
 * **Terminal** -> **Run Build Task** (:kbd:`Ctrl1` **+** :kbd:`Shift` **+** :kbd:`B`)
 
-A terminal window will open with your native shell.  VSCode is configured to run the command :code:`make -j4` in this terminal.
+A terminal window will open with your native shell.  VSCode is configured to run :code:`cmake --build build --parallel` in this terminal.
 
 Flashing the Firmware
 --------------------------------------------------------------------------------
 
-* **Terminal** -> **Run Task** -> **flash**
+* **Terminal** -> **Run Task** -> **flash - ST-Link** or **flash - DFU**
 
-A terminal window will open with your native shell.  VSCode is configured to run the command :code:`make flash` in this terminal.
+A terminal window will open with your native shell. The ST-Link task uses OpenOCD and the DFU task uses :code:`dfu-util` with :code:`build/ODriveFirmware.bin`.
 
 If the flashing worked, you can connect to the board using the :ref:`odrivetool <odrivetool-startup>`.
 
@@ -64,7 +64,7 @@ You can read more on Cortex-Debug `here. <https://github.com/Marus/cortex-debug>
 Note: If developing on Windows, you should have :code:`arm-none-eabi-gdb` and :code:`openOCD` on your PATH.
 
   * Make sure you have the Firmware folder as your active folder
-  * Set :code:`CONFIG_DEBUG=true` in the tup.config file
+  * Configure with :code:`-DCMAKE_BUILD_TYPE=Debug` and rebuild
   * Flash the board with the newest code (starting debug session doesn't do this)
   * In the **Run** tab (:kbd:`Ctrl` **+** :kbd:`Shift` **+** :kbd:`D`), select "Debug ODrive (Firmware)"
   * Press **Start Debugging** (or press :kbd:`F5`)
@@ -79,4 +79,4 @@ Cleaning the Build
 
 This sometimes needs to be done if you change branches.
 
-* Open a terminal (**View** -> **Integrated Terminal**) and enter :code:`make clean`
+* Open a terminal (**View** -> **Integrated Terminal**) and run :code:`cmake --build build --target clean`, or delete the :code:`Firmware/build` directory.

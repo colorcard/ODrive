@@ -86,19 +86,19 @@ USB Connectivity Issues
 Firmware Issues
 --------------------------------------------------------------------------------
 
-Failure to Build the Firmware when Running :code:`make`
+Failure to Build the Firmware with CMake
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-* Clear out temporary files from previous compiles by first running `make clean` to prevent conflicts.
-* **Windows users**: Confirm that tup has been correctly added to path by running :code:`env|grep PATH` in Git Bash. 
-  If you see no mention of tup then you must `add its location to your PATH environment variable. <https://docs.alfresco.com/4.2/tasks/fot-addpath.html>`_. 
-  Note that you may need to restart for the added path to take effect.
+* Clear out the CMake build directory and reconfigure if the cache is stale.
+* Confirm that :code:`cmake`, :code:`ninja`, and :code:`arm-none-eabi-gcc` are on your :code:`PATH`.
+* On Windows, verify the ARM toolchain and Ninja are in :code:`PATH` after installation.
 
-Failure to Flash the Firmware When Running :code:`make flash`
+Failure to Flash the Firmware
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
 * If using an ST-link, confirm that the ST-link is connected the correct pins and that you have power supplied to the board. 
   This can be by the 5V pin on the ST link or the main DC power jack. No power is supplied over the USB connection.
+* For DFU, make sure the board is in DFU mode and :code:`dfu-util` is installed.
 
 Other Issues that `may not` produce an error code
 --------------------------------------------------------------------------------

@@ -23,9 +23,9 @@ Prerequisites
 
 The recommended tools for ODrive development are:
 
- * **make**: Used to invoke tup
- * **Tup**: The build system used to invoke the compile commands
- * **ARM GNU Compiler**: For cross-compiling code
+ * **CMake 3.21+**: Configures the firmware build
+ * **Ninja**: Build backend used by CMake
+ * **ARM GNU Compiler 13.3.rel1**: For cross-compiling code
  * **ARM GDB**: For debugging the code and stepping through on the device
  * **OpenOCD**: For flashing the ODrive with the STLink/v2 programmer
  * **Python 3**, along with the packages :code:`PyYAML`, :code:`Jinja2` and :code:`jsonschema`: For running the Python tools (:code:`odrivetool`). Also required for compiling firmware.
@@ -38,10 +38,11 @@ Once you have everything, you can verify the correct installation by running:
 
 .. code:: Bash
 
-  arm-none-eabi-gcc --version
+  cmake --version               # should be 3.21 or later
+  ninja --version
+  arm-none-eabi-gcc --version   # recommended: 13.3.1
   arm-none-eabi-gdb --version
   openocd --version             # should be 0.10.0 or later
-  tup --version                 # should be 0.7.5 or later
   python --version              # should be 3.7 or later
 
 **Installing Prerequisites**
@@ -71,7 +72,7 @@ Once you have everything, you can verify the correct installation by running:
 
     .. code:: Bash
       
-      sudo add-apt-repository ppa:jonathonf/tup && sudo apt-get update && sudo apt-get install tup
+      sudo apt-get install cmake ninja-build
 
     .. code:: Bash
       
@@ -93,7 +94,7 @@ Once you have everything, you can verify the correct installation by running:
 
     .. code:: Bash
       
-      sudo apt install tup
+      sudo apt install cmake ninja-build
 
     .. code:: Bash
       
@@ -115,7 +116,7 @@ Once you have everything, you can verify the correct installation by running:
 
     .. code:: Bash
       
-      sudo pacman -S tup
+      sudo pacman -S cmake ninja
 
     .. code:: Bash
       
@@ -132,7 +133,7 @@ Once you have everything, you can verify the correct installation by running:
 
     .. code:: Bash
       
-      brew install --cask osxfuse && brew install tup
+      brew install cmake ninja
 
     .. code:: Bash
       
@@ -160,8 +161,8 @@ Once you have everything, you can verify the correct installation by running:
         This variable is used to locate include files for the c/c++ Visual Studio Code extension.
 
       .. note:: 8-2018-q4-major seems to have a bug on Windows.  Please use 7-2018-q2-update.
-    * `Tup <http://gittup.org/tup/index.html>`__
-    * `GNU MCU Eclipse's Windows Build Tools <https://github.com/gnu-mcu-eclipse/windows-build-tools/releases>`__
+    * `CMake <https://cmake.org/download/>`__
+    * `Ninja <https://ninja-build.org/>`__
     * `Python 3 <https://www.python.org/downloads/>`__
       * Install Python packages: :code:`pip install PyYAML Jinja2 jsonschema`
     * `OpenOCD <https://github.com/xpack-dev-tools/openocd-xpack/releases/>`__
@@ -171,26 +172,33 @@ Once you have everything, you can verify the correct installation by running:
 Configuring the Build
 --------------------------------------------------------------------------------
 
-To customize the compile time parameters, copy or rename the file :code:`Firmware/tup.config.default` to :code:`Firmware/tup.config` and edit the following parameters in that file:
+The firmware is configured with CMake cache variables:
 
-* **CONFIG_BOARD_VERSION** The board version you're using. Can be `v3.1`, `v3.2`, `v3.3`, `v3.4-24V`, `v3.4-48V`, `v3.5-24V`, `v3.5-48V`, etc. Check for a label on the upper side of the ODrive to find out which version you have. 
-  Some ODrive versions don't specify the voltage: in that case you can read the value of the main capacitors: 120uF are 48V ODrives, 470uF are 24V ODrives.
+* **CONFIG_BOARD_VERSION**: board version, for example :code:`v3.6-56V`.
+* **CMAKE_BUILD_TYPE**: :code:`Release` or :code:`Debug`.
+* **CONFIG_STRICT**: treat compiler warnings as errors.
+* **CONFIG_USE_LTO**: enable link-time optimization.
+* **ARM_COMPILER_PATH**: optional path to the ARM toolchain's :code:`bin` directory.
 
-* **CONFIG_DEBUG** Defines whether debugging will be enabled when compiling the firmware; specifically the :code:`-g -gdwarf-2` flags. 
-  Note that printf debugging will only function if your tup.config specifies the :code:`USB_PROTOCOL` or :code:`UART_PROTOCOL` as stdout and :code:`DEBUG_PRINT` is defined. 
-  See the IDE specific documentation for more information.
+From the repository root:
 
-You can also modify the compile-time defaults for all :code:`.config` parameters. 
-You will find them if you search for :code:`AxisConfig`, :code:`MotorConfig`, etc.
+.. code:: Bash
+
+  cmake -S Firmware -B Firmware/build -G Ninja \
+    -DCONFIG_BOARD_VERSION=v3.6-56V \
+    -DCMAKE_BUILD_TYPE=Release
+
+If the ARM toolchain is not on :code:`PATH`, add
+:code:`-DARM_COMPILER_PATH=/path/to/toolchain/bin`.
 
 .. _build-and-flash:
 
 Building and Flashing the Firmware
 --------------------------------------------------------------------------------
 
-#. Run :code:`make` in the :code:`Firmware` directory.
+#. Run :code:`cmake --build Firmware/build --parallel` from the repository root.
 #. Connect the ODrive via USB and power it up.
-#. Flash the firmware using :ref:`odrivetool dfu <firmware-update>`.
+#. Flash :code:`Firmware/build/ODriveFirmware.elf` or :code:`.bin` using the ST-Link or DFU procedure below.
 
 .. _flashing-with-an-stlink: 
 
@@ -202,7 +210,14 @@ Flashing using an STLink/v2
   .. note:: Always plug in `GND` first!
 
 * You need to power the board by only **ONE** of the following: VCC(3.3v), 5V, or the main power connection (the DC bus). The USB port (J1) does not power the board.
-* Run :code:`make flash` in the :code:`Firmware` directory.
+* Run OpenOCD from the repository root:
+
+  .. code:: Bash
+
+    openocd -f interface/stlink.cfg -f target/stm32f4x.cfg \
+      -c init -c "reset halt" \
+      -c "flash write_image erase Firmware/build/ODriveFirmware.elf" \
+      -c "reset run" -c exit
 
 .. note:: If you receive the error `can't find target interface/stlink-v2.cfg` or similar, create and set an environment variable named :code:`OPENOCD_SCRIPTS` to the location of the openocd scripts directory.
 
@@ -222,7 +237,14 @@ Open the ODrive_Workspace.code-workspace file, and start a debugging session (F5
 VSCode will pick up the correct settings from the workspace and automatically connect.  
 Breakpoints can be added graphically in VSCode.
 
-* Run :code:`make gdb`. This will reset and halt at program start. Now you can set breakpoints and run the program. If you know how to use gdb, you are good to go.
+* Start OpenOCD and connect GDB to :code:`Firmware/build/ODriveFirmware.elf`:
+
+  .. code:: Bash
+
+    openocd -f interface/stlink.cfg -f target/stm32f4x.cfg \
+      -c "gdb_port 3333" -c init -c "reset halt"
+
+  Then connect :code:`arm-none-eabi-gdb` to port 3333. You can now set breakpoints and run the program.
 
 Setting up an IDE
 --------------------------------------------------------------------------------
@@ -306,7 +328,7 @@ Troubleshooting
 :code:`LIBUSB_ERROR_IO` when flashing with the STLink/v2
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-**Problem:** when I try to flash the ODrive with the STLink using :code:`make flash` I get this error:
+**Problem:** when I try to flash the ODrive with the STLink using the ST-Link/DFU flash procedure I get this error:
 
 .. code:: Bash
 
@@ -334,12 +356,12 @@ This happens from time to time.
 #. Power off the ODrive you're trying to flash
 #. Plug in the STLink into your computer
 #. Power on the ODrive
-#. Run :code:`make flash` again
+#. Run the ST-Link/DFU flash procedure again
 
 :code:`Cannot identify target as a STM32 family` when flashing using openocd
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-**Problem:** When I try to flash ODrive v4.1 with :code:`make flash` then I get:
+**Problem:** When I try to flash ODrive v4.1 with the ST-Link/DFU flash procedure then I get:
 
 .. code:: Bash
 
@@ -385,23 +407,12 @@ Documentation
   * Run :code:`make html` within the :kbd:`./docs/reStructuredText` folder 
   * Open :kbd:`./docs/reStructuredText/_build/index.html` to view
 
-.. _modifying-libfibre:
-
-Modifying libfibre
+Modifying fibre-cpp
 --------------------------------------------------------------------------------
 
-If you need to modify libfibre add :code:`CONFIG_BUILD_LIBFIBRE=true` to your tup.config and rerun :code:`make`. 
-After this you can start :code:`odrivetool` (on your local PC) and it will use the updated libfibre.
-
-To cross-compile libfibre for the Raspberry Pi, run :code:`make libfibre-linux-armhf` or :code:`make libfibre-all`. 
-This will require a docker container. See ;:ref:`fibre-cpp readme <../Firmware/fibre-cpp/README.md>` for details.
-
-.. code:: Bash
-
-  docker run -it -v "$(pwd)":/build -v /tmp/build:/build/build -w /build fibre-compiler configs/linux-armhf.config
-
-If you're satisfied with the changes don't forget to generate binaries for all
-supported systems using :code:`make libfibre-all`.
+The firmware build compiles :code:`Firmware/fibre-cpp` sources directly through
+CMake. There is no separate libfibre build in this repository. If you need a
+standalone host library, use the upstream fibre-cpp project.
 
 Releases
 --------------------------------------------------------------------------------
@@ -411,8 +422,6 @@ We use GitHub Releases to provide firmware releases.
 #. Cut off the changelog to reflect the new release
 #. Merge the release candidate into master.
 #. Push a (lightweight) tag to the master branch. Follow the existing naming convention.
-#. If you changed something in libfibre, regenerate the binaries using :code:`make libfibre-all`. 
-   See :ref:`Modifying libfibre <modifying-libfibre>` for details.
 #. Push the python tools to PyPI (see setup.py for details).
 #. Edit the release on GitHub to add a title and description (copy&paste from changelog).
 

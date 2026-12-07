@@ -116,7 +116,7 @@ target_compile_options(ODriveFirmware PRIVATE
     $<$<COMPILE_LANGUAGE:CXX>:-Wno-register>
     "$<$<CONFIG:Debug>:-Og;-gdwarf-2>"
     $<$<NOT:$<CONFIG:Debug>>:-O2>
-    # The Tup release build keeps firmware assertions enabled.
+    # Release 构建仍然保留固件断言。
     -UNDEBUG
     $<$<BOOL:${CONFIG_STRICT}>:-Werror>
     $<$<BOOL:${CONFIG_USE_LTO}>:-flto>

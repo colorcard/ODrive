@@ -167,7 +167,8 @@ odrivetool legacy-dfu ODriveFirmware_v3.6-56V.elf
 本机现有的 15.3.1 会在 `Firmware/fibre-cpp/legacy_protocol.cpp:499` 的 `operator<<` 重载解析处失败；不要用 15.3 编译本仓库。
 
 本地固件构建入口是 `Firmware/CMakeLists.txt`，使用 CMake 3.21+、Ninja
-和 Python 3 的 `PyYAML`、`Jinja2`、`jsonschema`。在仓库根目录配置并构建。
+和 Python 3 的 `PyYAML`、`Jinja2`、`jsonschema`。Tup 构建体系已从仓库移除，
+CMake 是唯一构建入口。在仓库根目录配置并构建。
 
 ```bash
 cmake -S Firmware -B Firmware/build -G Ninja \

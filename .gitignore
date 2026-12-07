@@ -27,10 +27,6 @@ target/
 #Ipython Notebook
 .ipynb_checkpoints
 
-# Tup
-.tup
-tup.config
-
 # Sphinx documentation
 /docs/_build/
 

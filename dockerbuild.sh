@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 function cleanup {
     echo "Removing previous build artifacts"
-    rm -rf build/ Firmware/autogen Firmware/build Firmware/.tup
-    docker rm odrive-build-cont
+    rm -rf Firmware/build
+    docker rm odrive-build-cont 2>/dev/null || true
 }
 
 function gc {

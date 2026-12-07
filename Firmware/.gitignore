@@ -1,10 +1,7 @@
 
 #build folder
-autogen/
 build/
 deploy/
-.dep/
-tup_build.sh
 
 #markdown preview output
 README.html

@@ -32,19 +32,19 @@
         {
             "label": "flash - ST-Link",
             "type": "shell",
-            "command": "make flash",
+            "command": "openocd -f interface/stlink.cfg -f target/stm32f4x.cfg -c init -c \"reset halt\" -c \"flash write_image erase ${workspaceFolder}/build/ODriveFirmware.elf\" -c \"reset run\" -c exit",
             "problemMatcher": []
         },
         {
-            "label": "flash - Black Magic Probe",
+            "label": "flash - DFU",
             "type": "shell",
-            "command": "make flashbmp",
+            "command": "dfu-util -a 0 -s 0x08000000:leave -D ${workspaceFolder}/build/ODriveFirmware.bin",
             "problemMatcher": []
         },
         {
             "label": "openocd",
             "type": "shell",
-            "command": "openocd -f \"interface/stlink-v2.cfg\" -f \"target/stm32f4x_stlink.cfg\" -c \"gdb_port 3333; log_output openocd.log\"",
+            "command": "openocd -f interface/stlink.cfg -f target/stm32f4x.cfg -c \"gdb_port 3333; log_output openocd.log\"",
             "problemMatcher": []
         }
     ]
