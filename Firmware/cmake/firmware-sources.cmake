@@ -1,0 +1,118 @@
+# Sources and include directories for the public v3.x firmware.
+# Keep these explicit so host Fibre sources and other RTOS ports are excluded.
+set(firmware_sources
+    Board/v3/startup_stm32f405xx.s
+    ThirdParty/FreeRTOS/Source/portable/GCC/ARM_CM4F/port.c
+    Drivers/DRV8301/drv8301.cpp
+    Board/v3/board.cpp
+    Board/v3/Src/stm32f4xx_hal_timebase_TIM.c
+    Board/v3/Src/tim.c
+    Board/v3/Src/dma.c
+    Board/v3/Src/freertos.c
+    Board/v3/Src/main.c
+    Board/v3/Src/usbd_conf.c
+    Board/v3/Src/spi.c
+    Board/v3/Src/usart.c
+    Board/v3/Src/usbd_cdc_if.c
+    Board/v3/Src/adc.c
+    Board/v3/Src/stm32f4xx_hal_msp.c
+    Board/v3/Src/usbd_desc.c
+    Board/v3/Src/stm32f4xx_it.c
+    Board/v3/Src/usb_device.c
+    Board/v3/Src/can.c
+    Board/v3/Src/system_stm32f4xx.c
+    Board/v3/Src/gpio.c
+    Board/v3/Src/i2c.c
+
+    ThirdParty/STM32F4xx_HAL_Driver/Src/stm32f4xx_hal.c
+    ThirdParty/STM32F4xx_HAL_Driver/Src/stm32f4xx_hal_adc.c
+    ThirdParty/STM32F4xx_HAL_Driver/Src/stm32f4xx_hal_adc_ex.c
+    ThirdParty/STM32F4xx_HAL_Driver/Src/stm32f4xx_hal_can.c
+    ThirdParty/STM32F4xx_HAL_Driver/Src/stm32f4xx_hal_cortex.c
+    ThirdParty/STM32F4xx_HAL_Driver/Src/stm32f4xx_hal_dma.c
+    ThirdParty/STM32F4xx_HAL_Driver/Src/stm32f4xx_hal_dma_ex.c
+    ThirdParty/STM32F4xx_HAL_Driver/Src/stm32f4xx_hal_flash.c
+    ThirdParty/STM32F4xx_HAL_Driver/Src/stm32f4xx_hal_flash_ex.c
+    ThirdParty/STM32F4xx_HAL_Driver/Src/stm32f4xx_hal_flash_ramfunc.c
+    ThirdParty/STM32F4xx_HAL_Driver/Src/stm32f4xx_hal_gpio.c
+    ThirdParty/STM32F4xx_HAL_Driver/Src/stm32f4xx_hal_i2c.c
+    ThirdParty/STM32F4xx_HAL_Driver/Src/stm32f4xx_hal_i2c_ex.c
+    ThirdParty/STM32F4xx_HAL_Driver/Src/stm32f4xx_hal_pcd.c
+    ThirdParty/STM32F4xx_HAL_Driver/Src/stm32f4xx_hal_pcd_ex.c
+    ThirdParty/STM32F4xx_HAL_Driver/Src/stm32f4xx_hal_pwr.c
+    ThirdParty/STM32F4xx_HAL_Driver/Src/stm32f4xx_hal_pwr_ex.c
+    ThirdParty/STM32F4xx_HAL_Driver/Src/stm32f4xx_hal_rcc.c
+    ThirdParty/STM32F4xx_HAL_Driver/Src/stm32f4xx_hal_rcc_ex.c
+    ThirdParty/STM32F4xx_HAL_Driver/Src/stm32f4xx_hal_spi.c
+    ThirdParty/STM32F4xx_HAL_Driver/Src/stm32f4xx_hal_tim.c
+    ThirdParty/STM32F4xx_HAL_Driver/Src/stm32f4xx_hal_tim_ex.c
+    ThirdParty/STM32F4xx_HAL_Driver/Src/stm32f4xx_hal_uart.c
+    ThirdParty/STM32F4xx_HAL_Driver/Src/stm32f4xx_ll_usb.c
+
+    ThirdParty/FreeRTOS/Source/croutine.c
+    ThirdParty/FreeRTOS/Source/event_groups.c
+    ThirdParty/FreeRTOS/Source/list.c
+    ThirdParty/FreeRTOS/Source/queue.c
+    ThirdParty/FreeRTOS/Source/stream_buffer.c
+    ThirdParty/FreeRTOS/Source/tasks.c
+    ThirdParty/FreeRTOS/Source/timers.c
+    ThirdParty/FreeRTOS/Source/CMSIS_RTOS/cmsis_os.c
+    ThirdParty/FreeRTOS/Source/portable/MemMang/heap_4.c
+
+    ThirdParty/STM32_USB_Device_Library/Core/Src/usbd_core.c
+    ThirdParty/STM32_USB_Device_Library/Core/Src/usbd_ctlreq.c
+    ThirdParty/STM32_USB_Device_Library/Core/Src/usbd_ioreq.c
+    ThirdParty/STM32_USB_Device_Library/Class/CDC/Src/usbd_cdc.c
+
+    fibre-cpp/fibre.cpp
+    fibre-cpp/channel_discoverer.cpp
+    fibre-cpp/legacy_protocol.cpp
+
+    syscalls.c
+    MotorControl/utils.cpp
+    MotorControl/arm_sin_f32.c
+    MotorControl/arm_cos_f32.c
+    MotorControl/low_level.cpp
+    MotorControl/axis.cpp
+    MotorControl/motor.cpp
+    MotorControl/thermistor.cpp
+    MotorControl/encoder.cpp
+    MotorControl/endstop.cpp
+    MotorControl/acim_estimator.cpp
+    MotorControl/mechanical_brake.cpp
+    MotorControl/controller.cpp
+    MotorControl/foc.cpp
+    MotorControl/open_loop_controller.cpp
+    MotorControl/oscilloscope.cpp
+    MotorControl/sensorless_estimator.cpp
+    MotorControl/trapTraj.cpp
+    MotorControl/pwm_input.cpp
+    MotorControl/main.cpp
+    Drivers/STM32/stm32_system.cpp
+    Drivers/STM32/stm32_gpio.cpp
+    Drivers/STM32/stm32_nvm.c
+    Drivers/STM32/stm32_spi_arbiter.cpp
+    communication/can/can_simple.cpp
+    communication/can/odrive_can.cpp
+    communication/communication.cpp
+    communication/ascii_protocol.cpp
+    communication/interface_uart.cpp
+    communication/interface_usb.cpp
+    communication/interface_i2c.cpp
+    FreeRTOS-openocd.c
+)
+
+set(firmware_includes
+    .
+    Board/v3/Inc
+    MotorControl
+    fibre-cpp/include
+    ThirdParty/CMSIS/Include
+    ThirdParty/CMSIS/Device/ST/STM32F4xx/Include
+    ThirdParty/FreeRTOS/Source/include
+    ThirdParty/FreeRTOS/Source/CMSIS_RTOS
+    ThirdParty/FreeRTOS/Source/portable/GCC/ARM_CM4F
+    ThirdParty/STM32F4xx_HAL_Driver/Inc
+    ThirdParty/STM32_USB_Device_Library/Core/Inc
+    ThirdParty/STM32_USB_Device_Library/Class/CDC/Inc
+)

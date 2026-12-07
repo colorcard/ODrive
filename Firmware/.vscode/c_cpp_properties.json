@@ -1,13 +1,27 @@
 {
     "configurations": [
         {
-            "name": "ODrive v3.6 Windows",
+            "name": "ODrive v3.6-56V (macOS arm64)",
+            "compileCommands": "${workspaceFolder}/build/compile_commands.json",
             "includePath": [
                 "${workspaceFolder}/**",
-                "${workspaceFolder}/ThirdParty/FreeRTOS/Source/portable/GCC/ARM_CM4F",
-                "${workspaceFolder}/fibre-cpp/include"
+                "${workspaceFolder}/build/autogen",
+                "${workspaceFolder}/MotorControl",
+                "${workspaceFolder}/Board/v3/Inc",
+                "${workspaceFolder}/fibre-cpp/include",
+                "${workspaceFolder}/fibre-cpp/include/fibre",
+                "${workspaceFolder}/Drivers/DRV8301",
+                "${workspaceFolder}/Drivers/STM32",
+                "${workspaceFolder}/ThirdParty/CMSIS/Include",
+                "${workspaceFolder}/ThirdParty/CMSIS/Device/ST/STM32F4xx/Include",
+                "${workspaceFolder}/ThirdParty/STM32F4xx_HAL_Driver/Inc",
+                "${workspaceFolder}/ThirdParty/STM32_USB_Device_Library/Core/Inc",
+                "${workspaceFolder}/ThirdParty/STM32_USB_Device_Library/Class/CDC/Inc",
+                "${workspaceFolder}/ThirdParty/FreeRTOS/Source/include",
+                "${workspaceFolder}/ThirdParty/FreeRTOS/Source/CMSIS_RTOS",
+                "${workspaceFolder}/ThirdParty/FreeRTOS/Source/portable/GCC/ARM_CM4F"
             ],
-            "compilerPath": "${ARM_GCC_ROOT}/bin/arm-none-eabi-g++.exe",
+            "compilerPath": "/Users/colorcard/toolchains/arm-gnu-toolchain-13.3.rel1-darwin-arm64-arm-none-eabi/bin/arm-none-eabi-g++",
             "intelliSenseMode": "gcc-arm",
             "defines": [
                 "__arm__",
@@ -19,29 +33,54 @@
                 "HW_VERSION_VOLTAGE=56",
                 "FIBRE_ENABLE_SERVER",
                 "FIBRE_ENABLE_CLIENT",
-                "__weak=\"__attribute__((weak))\"",
-                "__packed=\"__attribute__((__packed__))\"",
-                "__GNUC__"
+                "__weak=__attribute__((weak))",
+                "__packed=__attribute__((__packed__))",
+                "__GNUC__",
+                "ARM_MATH_CM4"
             ],
             "compilerArgs": [
                 "-mthumb",
                 "-mcpu=cortex-m4",
                 "-mfpu=fpv4-sp-d16",
-                "-mfloat-abi=hard",
-                "-specs=nosys.specs",
-                "-specs=nano.specs",
-                "-u _printf_float",
-                "-u _scanf_float"
+                "-mfloat-abi=hard"
             ],
             "cStandard": "c11",
-            "cppStandard": "c++17"
+            "cppStandard": "c++17",
+            "browse": {
+                "path": [
+                    "${workspaceFolder}/**",
+                    "${workspaceFolder}/build/autogen",
+                    "${workspaceFolder}/MotorControl",
+                    "${workspaceFolder}/Board/v3/Inc",
+                    "${workspaceFolder}/fibre-cpp/include",
+                    "${workspaceFolder}/Drivers/DRV8301",
+                    "${workspaceFolder}/ThirdParty/CMSIS/Include",
+                    "${workspaceFolder}/ThirdParty/CMSIS/Device/ST/STM32F4xx/Include",
+                    "${workspaceFolder}/ThirdParty/STM32F4xx_HAL_Driver/Inc",
+                    "${workspaceFolder}/ThirdParty/FreeRTOS/Source/include"
+                ],
+                "limitSymbolsToIncludedHeaders": false
+            }
         },
         {
-            "name": "ODrive 3.6 Linux",
+            "name": "ODrive v3.6-56V (Linux)",
             "includePath": [
                 "${workspaceFolder}/**",
-                "${workspaceFolder}/ThirdParty/FreeRTOS/Source/portable/GCC/ARM_CM4F",
-                "${workspaceFolder}/fibre-cpp/include"
+                "${workspaceFolder}/build/autogen",
+                "${workspaceFolder}/MotorControl",
+                "${workspaceFolder}/Board/v3/Inc",
+                "${workspaceFolder}/fibre-cpp/include",
+                "${workspaceFolder}/fibre-cpp/include/fibre",
+                "${workspaceFolder}/Drivers/DRV8301",
+                "${workspaceFolder}/Drivers/STM32",
+                "${workspaceFolder}/ThirdParty/CMSIS/Include",
+                "${workspaceFolder}/ThirdParty/CMSIS/Device/ST/STM32F4xx/Include",
+                "${workspaceFolder}/ThirdParty/STM32F4xx_HAL_Driver/Inc",
+                "${workspaceFolder}/ThirdParty/STM32_USB_Device_Library/Core/Inc",
+                "${workspaceFolder}/ThirdParty/STM32_USB_Device_Library/Class/CDC/Inc",
+                "${workspaceFolder}/ThirdParty/FreeRTOS/Source/include",
+                "${workspaceFolder}/ThirdParty/FreeRTOS/Source/CMSIS_RTOS",
+                "${workspaceFolder}/ThirdParty/FreeRTOS/Source/portable/GCC/ARM_CM4F"
             ],
             "compilerPath": "arm-none-eabi-g++",
             "intelliSenseMode": "gcc-arm",
@@ -55,30 +94,41 @@
                 "HW_VERSION_VOLTAGE=56",
                 "FIBRE_ENABLE_SERVER",
                 "FIBRE_ENABLE_CLIENT",
-                "__weak=\"__attribute__((weak))\"",
-                "__packed=\"__attribute__((__packed__))\"",
-                "__GNUC__"
+                "__weak=__attribute__((weak))",
+                "__packed=__attribute__((__packed__))",
+                "__GNUC__",
+                "ARM_MATH_CM4"
             ],
             "compilerArgs": [
                 "-mthumb",
                 "-mcpu=cortex-m4",
                 "-mfpu=fpv4-sp-d16",
-                "-mfloat-abi=hard",
-                "-specs=nosys.specs",
-                "-specs=nano.specs",
-                "-u _printf_float",
-                "-u _scanf_float"
+                "-mfloat-abi=hard"
             ],
             "cStandard": "c11",
             "cppStandard": "c++17"
         },
         {
-            "name": "ODrive 3.6 Mac",
+            "name": "ODrive v3.6-56V (Windows)",
             "includePath": [
                 "${workspaceFolder}/**",
-                "${workspaceFolder}/ThirdParty/FreeRTOS/Source/portable/GCC/ARM_CM4F",
-                "${workspaceFolder}/fibre-cpp/include"
+                "${workspaceFolder}/build/autogen",
+                "${workspaceFolder}/MotorControl",
+                "${workspaceFolder}/Board/v3/Inc",
+                "${workspaceFolder}/fibre-cpp/include",
+                "${workspaceFolder}/fibre-cpp/include/fibre",
+                "${workspaceFolder}/Drivers/DRV8301",
+                "${workspaceFolder}/Drivers/STM32",
+                "${workspaceFolder}/ThirdParty/CMSIS/Include",
+                "${workspaceFolder}/ThirdParty/CMSIS/Device/ST/STM32F4xx/Include",
+                "${workspaceFolder}/ThirdParty/STM32F4xx_HAL_Driver/Inc",
+                "${workspaceFolder}/ThirdParty/STM32_USB_Device_Library/Core/Inc",
+                "${workspaceFolder}/ThirdParty/STM32_USB_Device_Library/Class/CDC/Inc",
+                "${workspaceFolder}/ThirdParty/FreeRTOS/Source/include",
+                "${workspaceFolder}/ThirdParty/FreeRTOS/Source/CMSIS_RTOS",
+                "${workspaceFolder}/ThirdParty/FreeRTOS/Source/portable/GCC/ARM_CM4F"
             ],
+            "compilerPath": "${env:ARM_GCC_ROOT}/bin/arm-none-eabi-g++.exe",
             "intelliSenseMode": "gcc-arm",
             "defines": [
                 "__arm__",
@@ -90,19 +140,16 @@
                 "HW_VERSION_VOLTAGE=56",
                 "FIBRE_ENABLE_SERVER",
                 "FIBRE_ENABLE_CLIENT",
-                "__weak=\"__attribute__((weak))\"",
-                "__packed=\"__attribute__((__packed__))\"",
-                "__GNUC__"
+                "__weak=__attribute__((weak))",
+                "__packed=__attribute__((__packed__))",
+                "__GNUC__",
+                "ARM_MATH_CM4"
             ],
             "compilerArgs": [
                 "-mthumb",
                 "-mcpu=cortex-m4",
                 "-mfpu=fpv4-sp-d16",
-                "-mfloat-abi=hard",
-                "-specs=nosys.specs",
-                "-specs=nano.specs",
-                "-u _printf_float",
-                "-u _scanf_float"
+                "-mfloat-abi=hard"
             ],
             "cStandard": "c11",
             "cppStandard": "c++17"

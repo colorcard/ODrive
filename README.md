@@ -20,6 +20,22 @@ This project is all about accurately driving brushless motors, for cheap. The ai
 Please refer to the [Developer Guide](https://docs.odriverobotics.com/v/latest/developer-guide.html#) to get started with ODrive firmware development.
 
 
+### Build firmware with CMake
+
+Install CMake 3.21+, Ninja, Arm GNU Toolchain 13.3.Rel1, and Python 3 with
+`PyYAML`, `Jinja2`, and `jsonschema`. With the toolchain's `bin` directory on
+`PATH`, configure and build from the repository root. Use the version printed
+on your board.
+
+```sh
+cmake -S Firmware -B Firmware/build -G Ninja -DCONFIG_BOARD_VERSION=v3.6-56V
+cmake --build Firmware/build --parallel
+```
+
+Pass `-DARM_COMPILER_PATH=/path/to/toolchain/bin` if the toolchain is outside
+`PATH`. The ELF, HEX, BIN, and linker map are written to `Firmware/build/`.
+After configuration, the VS Code build task uses that directory.
+
 ### Repository Structure
  * **Firmware**: ODrive firmware
  * **tools**: Python library & tools

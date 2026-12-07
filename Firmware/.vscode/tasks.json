@@ -5,8 +5,9 @@
     "tasks": [
         {
             "label": "build",
-            "type": "shell",
-            "command": "make",
+            "type": "process",
+            "command": "cmake",
+            "args": ["--build", "${workspaceFolder}/build", "--parallel"],
             "group": {
                 "kind": "build",
                 "isDefault": true
@@ -17,6 +18,16 @@
             "problemMatcher": [
                 "$gcc"
             ]
+        },
+        {
+            "label": "generate autogen headers",
+            "type": "process",
+            "command": "cmake",
+            "args": ["--build", "${workspaceFolder}/build", "--target", "firmware_interfaces", "firmware_version"],
+            "options": {
+                "cwd": "${workspaceFolder}"
+            },
+            "problemMatcher": []
         },
         {
             "label": "flash - ST-Link",

@@ -1,6 +1,8 @@
 {
     "C_Cpp.intelliSenseEngine": "Default",
     "C_Cpp.intelliSenseEngineFallback": "Disabled",
+    "cortex-debug.armToolchainPath": "/Users/colorcard/toolchains/arm-gnu-toolchain-13.3.rel1-darwin-arm64-arm-none-eabi/bin",
+    "cortex-debug.openocdPath": "/Users/colorcard/.local/bin/openocd",
     "files.associations": {
         "memory": "cpp",
         "utility": "cpp",
