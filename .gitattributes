@@ -1,0 +1,8 @@
+# Keep firmware images and hardware documents byte-for-byte.
+*.bin binary
+*.elf binary
+*.dfu binary
+*.hex -text
+*.pdf binary
+*.PDF binary
+*.zip binary
