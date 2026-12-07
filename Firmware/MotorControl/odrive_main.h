@@ -1,7 +1,7 @@
 #ifndef __ODRIVE_MAIN_H
 #define __ODRIVE_MAIN_H
 
-// Hardware configuration
+// 硬件配置
 #include <board.h>
 
 #ifdef __cplusplus
@@ -12,7 +12,7 @@
 extern "C" {
 #endif
 
-// OS includes
+// OS 相关头文件
 #include <cmsis_os.h>
 
 // extern const float elec_rad_per_enc;
@@ -27,8 +27,8 @@ extern char serial_number_str[13];
 typedef struct {
     bool fully_booted;
     uint32_t uptime; // [ms]
-    uint32_t min_heap_space; // FreeRTOS heap [Bytes]
-    uint32_t max_stack_usage_axis; // minimum remaining space since startup [Bytes]
+    uint32_t min_heap_space; // FreeRTOS 堆剩余最小值 [Bytes]
+    uint32_t max_stack_usage_axis; // 启动以来栈剩余空间的最小值（即峰值用量）[Bytes]
     uint32_t max_stack_usage_usb;
     uint32_t max_stack_usage_uart;
     uint32_t max_stack_usage_startup;
@@ -59,7 +59,7 @@ struct PWMMapping_t {
     float max = 0;
 };
 
-// @brief general user configurable board configuration
+// @brief 板级通用配置，可由用户修改
 struct BoardConfig_t {
     ODriveIntf::GpioMode gpio_modes[GPIO_COUNT] = {
         DEFAULT_GPIO_MODES
@@ -80,35 +80,33 @@ struct BoardConfig_t {
     float max_regen_current = 0.0f;
     float brake_resistance = DEFAULT_BRAKE_RESISTANCE;
     bool enable_brake_resistor = false;
-    float dc_bus_undervoltage_trip_level = DEFAULT_MIN_DC_VOLTAGE;      //<! [V] minimum voltage below which the motor stops operating
-    float dc_bus_overvoltage_trip_level = 1.07f * HW_VERSION_VOLTAGE;   //<! [V] maximum voltage above which the motor stops operating.
-                                                                        //<! This protects against cases in which the power supply fails to dissipate
-                                                                        //<! the brake power if the brake resistor is disabled.
-                                                                        //<! The default is 26V for the 24V board version and 52V for the 48V board version.
+    float dc_bus_undervoltage_trip_level = DEFAULT_MIN_DC_VOLTAGE;      //<! [V] 低于此电压时电机停止运行
+    float dc_bus_overvoltage_trip_level = 1.07f * HW_VERSION_VOLTAGE;   //<! [V] 高于此电压时电机停止运行。
+                                                                        //<! 这是为了防止制动电阻被禁用时电源无法吸收回馈能量：
+                                                                        //<! 24V 板默认 26V，48V 板默认 52V。
 
     /**
-     * If enabled, if the measured DC voltage exceeds `dc_bus_overvoltage_ramp_start`,
-     * the ODrive will sink more power than usual into the the brake resistor
-     * in an attempt to bring the voltage down again.
+     * 使能后，一旦测得母线电压超过 `dc_bus_overvoltage_ramp_start`，
+     * ODrive 会让制动电阻多消耗一些功率，试图把电压拉回来。
      * 
-     * The brake duty cycle is increased by the following amount:
+     * 制动占空比按以下方式增加：
      *  vbus_voltage == dc_bus_overvoltage_ramp_start  =>  brake_duty_cycle += 0%
      *  vbus_voltage == dc_bus_overvoltage_ramp_end  =>  brake_duty_cycle += 100%
      * 
-     * Remarks:
-     *  - This feature is active even when all motors are disarmed.
-     *  - This feature is disabled if `brake_resistance` is non-positive.
+     * 说明：
+     *  - 所有电机都 disarm 时本功能仍然生效。
+     *  - `brake_resistance` 非正时本功能被禁用。
      */
     bool enable_dc_bus_overvoltage_ramp = false;
-    float dc_bus_overvoltage_ramp_start = 1.07f * HW_VERSION_VOLTAGE; //!< See `enable_dc_bus_overvoltage_ramp`.
-                                                                      //!< Do not set this lower than your usual vbus_voltage,
-                                                                      //!< unless you like fried brake resistors.
-    float dc_bus_overvoltage_ramp_end = 1.07f * HW_VERSION_VOLTAGE; //!< See `enable_dc_bus_overvoltage_ramp`.
-                                                                    //!< Must be larger than `dc_bus_overvoltage_ramp_start`,
-                                                                    //!< otherwise the ramp feature is disabled.
+    float dc_bus_overvoltage_ramp_start = 1.07f * HW_VERSION_VOLTAGE; //!< 见 `enable_dc_bus_overvoltage_ramp`。
+                                                                      //!< 不要把它设得低于平时的 vbus_voltage，
+                                                                      //!< 否则制动电阻会烧。
+    float dc_bus_overvoltage_ramp_end = 1.07f * HW_VERSION_VOLTAGE; //!< 见 `enable_dc_bus_overvoltage_ramp`。
+                                                                    //!< 必须大于 `dc_bus_overvoltage_ramp_start`，
+                                                                    //!< 否则该斜坡功能被禁用。
 
-    float dc_max_positive_current = INFINITY; // Max current [A] the power supply can source
-    float dc_max_negative_current = -0.01f; // Max current [A] the power supply can sink. You most likely want a non-positive value here. Set to -INFINITY to disable.
+    float dc_max_positive_current = INFINITY; // 电源能提供的最大电流 [A]
+    float dc_max_negative_current = -0.01f; // 电源能吸收的最大电流（负值）[A]。通常应设为非正数；设为 -INFINITY 表示不限制。
     uint32_t error_gpio_pin = DEFAULT_ERROR_PIN;
     PWMMapping_t pwm_mappings[4];
     PWMMapping_t analog_mappings[GPIO_COUNT];
@@ -122,12 +120,12 @@ struct TaskTimes {
 };
 
 
-// Forward Declarations
+// 前向声明
 class Axis;
 class Motor;
 
-// TODO: move
-// this is technically not thread-safe but practically it might be
+// TODO: 考虑搬走
+// 严格来说不是线程安全的，但实际使用中问题不大
 #define DEFINE_ENUM_FLAG_OPERATORS(ENUMTYPE) \
 inline ENUMTYPE operator | (ENUMTYPE a, ENUMTYPE b) { return static_cast<ENUMTYPE>(static_cast<std::underlying_type_t<ENUMTYPE>>(a) | static_cast<std::underlying_type_t<ENUMTYPE>>(b)); } \
 inline ENUMTYPE operator & (ENUMTYPE a, ENUMTYPE b) { return static_cast<ENUMTYPE>(static_cast<std::underlying_type_t<ENUMTYPE>>(a) & static_cast<std::underlying_type_t<ENUMTYPE>>(b)); } \
@@ -139,7 +137,7 @@ inline ENUMTYPE operator ~ (ENUMTYPE a) { return static_cast<ENUMTYPE>(~static_c
 
 #include "autogen/interfaces.hpp"
 
-// ODrive specific includes
+// ODrive 自身的头文件
 #include <utils.hpp>
 #include <low_level.h>
 #include <encoder.hpp>
@@ -155,7 +153,7 @@ inline ENUMTYPE operator ~ (ENUMTYPE a) { return static_cast<ENUMTYPE>(~static_c
 #include <communication/communication.h>
 #include <communication/can/odrive_can.hpp>
 
-// Defined in autogen/version.c based on git-derived version numbers
+// 由 autogen/version.c 根据 git 版本信息生成
 extern "C" {
 extern const unsigned char fw_version_major_;
 extern const unsigned char fw_version_minor_;
@@ -167,7 +165,7 @@ static Stm32Gpio get_gpio(size_t gpio_num) {
     return (gpio_num < GPIO_COUNT) ? gpios[gpio_num] : GPIO_COUNT ? gpios[0] : Stm32Gpio::none;
 }
 
-// general system functions defined in main.cpp
+// 定义在 main.cpp 中的系统级功能
 class ODrive : public ODriveIntf {
 public:
     bool save_configuration() override;
@@ -199,35 +197,34 @@ public:
     void disarm_with_error(Error error);
 
     Error error_ = ERROR_NONE;
-    float& vbus_voltage_ = ::vbus_voltage; // TODO: make this the actual variable
-    float& ibus_ = ::ibus_; // TODO: make this the actual variable
+    float& vbus_voltage_ = ::vbus_voltage; // TODO: 应直接引用实际变量
+    float& ibus_ = ::ibus_; // TODO: 应直接引用实际变量
     float ibus_report_filter_k_ = 1.0f;
 
     const uint64_t& serial_number_ = ::serial_number;
 
-    // Hardware version is compared with OTP on startup to ensure that we're
-    // running on the right board version.
+    // 硬件版本在启动时会与 OTP 中的记录比对，确保运行在正确的板型上。
     const uint8_t hw_version_major_ = HW_VERSION_MAJOR;
     const uint8_t hw_version_minor_ = HW_VERSION_MINOR;
     const uint8_t hw_version_variant_ = HW_VERSION_VOLTAGE;
 
-    // the corresponding macros are defined in the autogenerated version.h
+    // 对应的宏定义在自动生成的 version.h 中
     const uint8_t fw_version_major_ = ::fw_version_major_;
     const uint8_t fw_version_minor_ = ::fw_version_minor_;
     const uint8_t fw_version_revision_ = ::fw_version_revision_;
-    const uint8_t fw_version_unreleased_ = ::fw_version_unreleased_; // 0 for official releases, 1 otherwise
+    const uint8_t fw_version_unreleased_ = ::fw_version_unreleased_; // 正式发布为 0，否则为 1
 
-    bool& brake_resistor_armed_ = ::brake_resistor_armed; // TODO: make this the actual variable
-    bool& brake_resistor_saturated_ = ::brake_resistor_saturated; // TODO: make this the actual variable
+    bool& brake_resistor_armed_ = ::brake_resistor_armed; // TODO: 应直接引用实际变量
+    bool& brake_resistor_saturated_ = ::brake_resistor_saturated; // TODO: 应直接引用实际变量
     float& brake_resistor_current_ = ::brake_resistor_current;
 
     SystemStats_t system_stats_;
 
-    // Edit these to suit your capture needs
+    // 按需要修改这些值以适配自己的抓取需求
     Oscilloscope oscilloscope_{
         nullptr, // trigger_src
         0.5f, // trigger_threshold
-        nullptr // data_src TODO: change data type
+        nullptr // data_src TODO: 需要改数据类型
     };
 
     ODriveCAN can_;
@@ -238,15 +235,15 @@ public:
 
     uint32_t test_property_ = 0;
 
-    uint32_t last_update_timestamp_ = 0;
-    uint32_t n_evt_sampling_ = 0;
-    uint32_t n_evt_control_loop_ = 0;
-    bool task_timers_armed_ = false;
+    uint32_t last_update_timestamp_ = 0;  // 最近一次控制环的时间戳（HCLK ticks）
+    uint32_t n_evt_sampling_ = 0;         // 采样中断累计次数
+    uint32_t n_evt_control_loop_ = 0;     // 控制环中断累计次数
+    bool task_timers_armed_ = false;      // TaskTimer 采集总开关
     TaskTimes task_times_;
     const bool otp_valid_ = ((uint8_t*)FLASH_OTP_BASE)[0] != 0xff;
 };
 
-extern ODrive odrv; // defined in main.cpp
+extern ODrive odrv; // 定义在 main.cpp 中
 
 #endif // __cplusplus
 

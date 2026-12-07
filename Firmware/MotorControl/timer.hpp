@@ -20,7 +20,7 @@ class Timer {
         running_ = false;
     }
 
-    // If the timer is started, increment the timer
+    // 定时器运行时才累加，即只有 start() 之后、stop() 之前 update() 才生效
     void update() {
         if (running_)
             timer_ = std::min<T>(timer_ + increment_, timeout_);
@@ -35,8 +35,8 @@ class Timer {
     }
 
    private:
-    T timer_ = static_cast<T>(0);     // Current state
-    T timeout_ = static_cast<T>(0);   // Time to count
-    T increment_ = static_cast<T>(0);  // Amount to increment each time update() is called
-    bool running_ = false;            // update() only increments if runing_ is true
+    T timer_ = static_cast<T>(0);     // 当前计数值
+    T timeout_ = static_cast<T>(0);   // 到期阈值
+    T increment_ = static_cast<T>(0);  // 每次 update() 的增量
+    bool running_ = false;            // 只有 running_ 为 true 时 update() 才累加
 };

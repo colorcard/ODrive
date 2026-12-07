@@ -11,24 +11,24 @@ class Motor;
 class Motor : public ODriveIntf::MotorIntf {
 public:
 
-    // NOTE: for gimbal motors, all units of Nm are instead V.
-    // example: vel_gain is [V/(turn/s)] instead of [Nm/(turn/s)]
-    // example: current_lim and calibration_current will instead determine the maximum voltage applied to the motor.
+    // 注意：对云台电机（gimbal）来说，所有 Nm 单位都改用 V 表示。
+    // 例如：vel_gain 的单位是 [V/(turn/s)] 而不是 [Nm/(turn/s)]
+    // 例如：current_lim 和 calibration_current 改为决定施加到电机上的最大电压。
     struct Config_t {
-        bool pre_calibrated = false; // can be set to true to indicate that all values here are valid
+        bool pre_calibrated = false; // 置为 true 表示下面这些值都已经有效，可跳过辨识
         int32_t pole_pairs = 7;
         float calibration_current = 10.0f;    // [A]
-        float resistance_calib_max_voltage = 2.0f; // [V] - You may need to increase this if this voltage isn't sufficient to drive calibration_current through the motor.
-        float phase_inductance = 0.0f;        // to be set by measure_phase_inductance
-        float phase_resistance = 0.0f;        // to be set by measure_phase_resistance
-        float torque_constant = 0.04f;         // [Nm/A] for PM motors, [Nm/A^2] for induction motors. Equal to 8.27/Kv of the motor
+        float resistance_calib_max_voltage = 2.0f; // [V] - 若该电压不足以让 calibration_current 流过电机，需要调大
+        float phase_inductance = 0.0f;        // 由 measure_phase_inductance 写入
+        float phase_resistance = 0.0f;        // 由 measure_phase_resistance 写入
+        float torque_constant = 0.04f;         // [Nm/A]（PM 电机）、[Nm/A^2]（异步电机），约等于 8.27/Kv
         MotorType motor_type = MOTOR_TYPE_HIGH_CURRENT;
-        // Read out max_allowed_current to see max supported value for current_lim.
+        // 想确认 current_lim 最大能设到多少，请读取 max_allowed_current。
         // float current_lim = 70.0f; //[A]
         float current_lim = 10.0f;          //[A]
-        float current_lim_margin = 8.0f;    // Maximum violation of current_lim
+        float current_lim_margin = 8.0f;    // 允许超过 current_lim 的最大幅度（超过即视为故障）
         float torque_lim = std::numeric_limits<float>::infinity();           //[Nm]. 
-        // Value used to compute shunt amplifier gains
+        // 用于计算分流放大器增益的期望电流量程
         float requested_current_range = 60.0f; // [A]
         float current_control_bandwidth = 1000.0f;  // [rad/s]
         float inverter_temp_limit_lower = 100;
@@ -40,8 +40,8 @@ public:
         float acim_autoflux_attack_gain = 10.0f;
         float acim_autoflux_decay_gain = 1.0f;
         
-        bool R_wL_FF_enable = false; // Enable feedforwards for R*I and w*L*I terms
-        bool bEMF_FF_enable = false; // Enable feedforward for bEMF
+        bool R_wL_FF_enable = false; // 使能 R*I 和 w*L*I 两项电压前馈
+        bool bEMF_FF_enable = false; // 使能反电动势前馈
 
         float I_bus_hard_min = -INFINITY;
         float I_bus_hard_max = INFINITY;
@@ -49,7 +49,7 @@ public:
 
         float dc_calib_tau = 0.2f;
 
-        // custom property setters
+        // 自定义属性 setter：写入配置时顺带更新派生量
         Motor* parent = nullptr;
         void set_pre_calibrated(bool value) {
             pre_calibrated = value;
@@ -85,12 +85,12 @@ public:
     bool run_calibration();
     void update(uint32_t timestamp);
 
-    // These functions are called as appropriate from the board.cpp file.
+    // 下面这几个回调由 board.cpp 在合适的时机调用（中断上下文）。
     void current_meas_cb(uint32_t timestamp, std::optional<Iph_ABC_t> current);
     void dc_calib_cb(uint32_t timestamp, std::optional<Iph_ABC_t> current);
     void pwm_update_cb(uint32_t output_timestamp);
 
-    // hardware config
+    // 硬件配置
     TIM_HandleTypeDef* const timer_;
     const uint8_t current_sensor_mask_;
     const float shunt_conductance_;
@@ -100,37 +100,37 @@ public:
     OffboardThermistorCurrentLimiter& motor_thermistor_;
 
     Config_t config_;
-    Axis* axis_ = nullptr; // set by Axis constructor
+    Axis* axis_ = nullptr; // 由 Axis 构造函数设置
 
 //private:
 
     uint32_t n_evt_current_measurement_ = 0;
     uint32_t n_evt_pwm_update_ = 0;
 
-    // variables exposed on protocol
+    // 通过协议暴露给上位机的变量
     Error error_ = ERROR_NONE;
     float last_error_time_ = 0.0f;
-    // Do not write to this variable directly!
-    // It is for exclusive use by the safety_critical_... functions.
+    // 不要直接写这个变量！
+    // 它仅供 safety_critical_... 系列函数使用。
     bool is_armed_ = false;
     uint8_t armed_state_ = 0;
-    bool is_calibrated_ = false; // Set in apply_config()
-    std::optional<Iph_ABC_t> current_meas_;
+    bool is_calibrated_ = false; // 在 apply_config() 里设置
+    std::optional<Iph_ABC_t> current_meas_; // 已扣除零偏的相电流；无效时为 nullopt
     Iph_ABC_t DC_calib_ = {0.0f, 0.0f, 0.0f};
-    float dc_calib_running_since_ = 0.0f; // current sensor calibration needs some time to settle
-    float I_bus_ = 0.0f; // this motors contribution to the bus current
-    float phase_current_rev_gain_ = 0.0f; // Reverse gain for ADC to Amps (to be set by DRV8301_setup)
+    float dc_calib_running_since_ = 0.0f; // 电流传感器零偏需要一段时间才能收敛
+    float I_bus_ = 0.0f; // 本电机对母线电流的贡献
+    float phase_current_rev_gain_ = 0.0f; // ADC 码值到安培的反向增益（由 DRV8301 设置决定）
     FieldOrientedController current_control_;
-    float effective_current_lim_ = 10.0f; // [A]
-    float max_allowed_current_ = 0.0f; // [A] set in setup()
-    float max_dc_calib_ = 0.0f; // [A] set in setup()
+    float effective_current_lim_ = 10.0f; // [A] 叠加硬件量程与温度降额后的实际电流上限
+    float max_allowed_current_ = 0.0f; // [A] 在 setup() 中设置
+    float max_dc_calib_ = 0.0f; // [A] 在 setup() 中设置
 
-    InputPort<float> torque_setpoint_src_; // Usually points to the Controller object's output
-    InputPort<float> phase_vel_src_; // Usually points to the Encoder object's output
+    InputPort<float> torque_setpoint_src_; // 通常指向 Controller 对象的输出
+    InputPort<float> phase_vel_src_; // 通常指向 Encoder 对象的输出
 
-    float direction_ = 0.0f; // if -1 then positive torque is converted to negative Iq
-    OutputPort<float2D> Vdq_setpoint_ = {{0.0f, 0.0f}}; // fed to the FOC
-    OutputPort<float2D> Idq_setpoint_ = {{0.0f, 0.0f}}; // fed to the FOC
+    float direction_ = 0.0f; // 为 -1 时，正转矩会被转换成负 Iq
+    OutputPort<float2D> Vdq_setpoint_ = {{0.0f, 0.0f}}; // 送给 FOC 的 dq 轴电压给定
+    OutputPort<float2D> Idq_setpoint_ = {{0.0f, 0.0f}}; // 送给 FOC 的 dq 轴电流给定
     
     PhaseControlLaw<3>* control_law_;
 };

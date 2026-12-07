@@ -7,6 +7,8 @@
 #include <tuple>
 #include <cmath>
 
+// 以下 STM 器件 ID 宏及其说明直接沿用 ST 原文（寄存器定义），保持英文不译
+
 /**
  * @brief Flash size register address
  */
@@ -57,13 +59,13 @@
 #undef M_PI
 #endif
 
-// Math Constants
+// 数学常数
 constexpr float M_PI = 3.14159265358979323846f;
 constexpr float one_by_sqrt3 = 0.57735026919f;
 constexpr float two_by_sqrt3 = 1.15470053838f;
 constexpr float sqrt3_by_2 = 0.86602540378f;
 
-// Function prototypes for implementations in utils.cpp
+// utils.cpp 中实现的函数声明
 std::tuple<float, float, float, bool> SVM(float alpha, float beta);
 float fast_atan2(float y, float x);
 uint32_t deadline_to_timeout(uint32_t deadline_ms);
@@ -78,7 +80,7 @@ float our_arm_cos_f32(float x);
 }
 
 // ----------------
-// Inline functions
+// 内联函数
 
 template<typename T>
 constexpr T SQ(const T& x){
@@ -86,25 +88,23 @@ constexpr T SQ(const T& x){
 }
 
 /**
- * @brief Small helper to make array with known size
- * in contrast to initializer lists the number of arguments
- * has to match exactly. Whereas initializer lists allow
- * less arguments.
+ * @brief 构造已知长度的数组的小工具。
+ * 与初始化列表不同，这里实参个数必须完全匹配，
+ * 而初始化列表允许参数少于数组长度。
  */
 template <class T, class... Tail>
 std::array<T, 1 + sizeof...(Tail)> make_array(T head, Tail... tail) {
     return std::array<T, 1 + sizeof...(Tail)>({head, tail...});
 }
 
-// To allow use of -ffast-math we need to have a special check for nan
-// that bypasses the "ignore nan" flag
+// 为了能用 -ffast-math，需要单独实现一个绕过 “忽略 NaN” 优化的 NaN 检查
 __attribute__((optimize("-fno-finite-math-only")))
 inline bool is_nan(float x) {
     return __builtin_isnan(x);
 }
 
-// Round to integer
-// Default rounding mode: round to nearest
+// 四舍五入到整数
+// 默认舍入模式：就近舍入
 inline int round_int(float x) {
 #ifdef __arm__
     int res;
@@ -117,9 +117,8 @@ inline int round_int(float x) {
 #endif
 }
 
-// Wrap value to range.
-// With default rounding mode (round to nearest),
-// the result will be in range -y/2 to y/2
+// 把数值卷绕到指定范围内。
+// 在默认舍入模式（就近舍入）下，结果落在 -y/2 到 y/2 之间
 inline float wrap_pm(float x, float y) {
 #ifdef FPU_FPV4
     float intval = (float)round_int(x / y);
@@ -129,20 +128,21 @@ inline float wrap_pm(float x, float y) {
     return x - intval * y;
 }
 
-// Same as fmodf but result is positive and y must be positive
+// 与 fmodf 相同，但结果恒为正，且要求 y 为正
 inline float fmodf_pos(float x, float y) {
     float res = wrap_pm(x, y);
     if (res < 0) res += y;
     return res;
 }
 
+// 把角度卷绕到 (-π, π]
 inline float wrap_pm_pi(float x) {
     return wrap_pm(x, 2 * M_PI);
 }
 
-// Evaluate polynomials in an efficient way
-// coeffs[0] is highest order, as per numpy.polyfit
-// p(x) = coeffs[0] * x^deg + ... + coeffs[deg], for some degree "deg"
+// 用 Horner 法高效求多项式
+// coeffs[0] 是最高次项，与 numpy.polyfit 的顺序一致
+// p(x) = coeffs[0] * x^deg + ... + coeffs[deg]，deg 为多项式阶数
 inline float horner_poly_eval(float x, const float *coeffs, size_t count) {
     float result = 0.0f;
     for (size_t idx = 0; idx < count; ++idx)
@@ -150,7 +150,7 @@ inline float horner_poly_eval(float x, const float *coeffs, size_t count) {
     return result;
 }
 
-// Modulo (as opposed to remainder), per https://stackoverflow.com/a/19288271
+// 取模（结果非负，区别于 C 的取余），参考 https://stackoverflow.com/a/19288271
 inline int mod(const int dividend, const int divisor){
     int r = dividend % divisor;
     if (r < 0) r += divisor;

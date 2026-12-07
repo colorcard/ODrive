@@ -10,7 +10,7 @@ Motor::Error AlphaBetaFrameController::on_measurement(
     std::optional<float2D> Ialpha_beta;
     
     if (currents.has_value()) {
-        // Clarke transform
+        // Clarke 变换：三相电流 -> 静止坐标系 alpha/beta（幅值不变形式）
         Ialpha_beta = {
             (*currents)[0],
             one_by_sqrt3 * ((*currents)[1] - (*currents)[2])
@@ -55,7 +55,8 @@ void FieldOrientedController::reset() {
 Motor::Error FieldOrientedController::on_measurement(
         std::optional<float> vbus_voltage, std::optional<float2D> Ialpha_beta,
         uint32_t input_timestamp) {
-    // Store the measurements for later processing.
+    // 只做缓存：测量值真正被使用是在 get_alpha_beta_output()，届时 update()
+    // 已经取到本周期的相位与给定值，可以和这份电流数据配对计算。
     i_timestamp_ = input_timestamp;
     vbus_voltage_measured_ = vbus_voltage;
     Ialpha_beta_measured_ = Ialpha_beta;
@@ -68,16 +69,15 @@ ODriveIntf::MotorIntf::Error FieldOrientedController::get_alpha_beta_output(
         std::optional<float>* ibus) {
 
     if (!vbus_voltage_measured_.has_value() || !Ialpha_beta_measured_.has_value()) {
-        // FOC didn't receive a current measurement yet.
+        // FOC 还没同时拿到电流和母线电压测量，无法闭合电流环。
         return Motor::ERROR_CONTROLLER_INITIALIZING;
     } else if (abs((int32_t)(i_timestamp_ - ctrl_timestamp_)) > MAX_CONTROL_LOOP_UPDATE_TO_CURRENT_UPDATE_DELTA) {
-        // Data from control loop and current measurement are too far apart.
+        // 控制环时间戳与电流采样时间戳相差太远：数据已经过期，不能再用。
         return Motor::ERROR_BAD_TIMING;
     }
 
-    // TODO: improve efficiency in case PWM updates are requested at a higher
-    // rate than current sensor updates. In this case we can reuse mod_d and
-    // mod_q from a previous iteration.
+    // TODO: 若 PWM 更新频率高于电流采样频率，可复用上一拍的 mod_d、mod_q，
+    // 避免重复计算。
 
     if (!Vdq_setpoint_.has_value()) {
         return Motor::ERROR_UNKNOWN_VOLTAGE_COMMAND;
@@ -94,7 +94,9 @@ ODriveIntf::MotorIntf::Error FieldOrientedController::get_alpha_beta_output(
 
     std::optional<float2D> Idq;
 
-    // Park transform
+    // Park 变换：把 alpha/beta 电流旋到 dq 轴。
+    // 电流是在 i_timestamp_ 时刻采到的，而相位估计对应 ctrl_timestamp_，
+    // 因此先用 phase_vel 把相位补偿到采样时刻，否则高速下 dq 分解会整体偏转。
     if (Ialpha_beta_measured_.has_value()) {
         auto [Ialpha, Ibeta] = *Ialpha_beta_measured_;
         float I_phase = phase + phase_vel * ((float)(int32_t)(i_timestamp_ - ctrl_timestamp_) / (float)TIM_1_8_CLOCK_HZ);
@@ -112,13 +114,13 @@ ODriveIntf::MotorIntf::Error FieldOrientedController::get_alpha_beta_output(
     }
 
 
-    float mod_to_V = (2.0f / 3.0f) * vbus_voltage;
-    float V_to_mod = 1.0f / mod_to_V;
+    float mod_to_V = (2.0f / 3.0f) * vbus_voltage; // 调制量 -> 相电压幅值
+    float V_to_mod = 1.0f / mod_to_V;               // 电压 -> 调制量
     float mod_d;
     float mod_q;
 
     if (enable_current_control_) {
-        // Current control mode
+        // 电流控制模式：PI 输出与电压前馈叠加
 
         if (!pi_gains_.has_value()) {
             return Motor::ERROR_UNKNOWN_GAINS;
@@ -135,17 +137,20 @@ ODriveIntf::MotorIntf::Error FieldOrientedController::get_alpha_beta_output(
         float Ierr_d = Id_setpoint - Id;
         float Ierr_q = Iq_setpoint - Iq;
 
-        // Apply PI control (V{d,q}_setpoint act as feed-forward terms in this mode)
+        // 做 PI 控制（这一模式下 V{d,q}_setpoint 就是前馈电压项；
+        // 积分项用 V 表示，累加量是 i_gain * 误差 * 控制周期）
         mod_d = V_to_mod * (Vd + v_current_control_integral_d_ + Ierr_d * p_gain);
         mod_q = V_to_mod * (Vq + v_current_control_integral_q_ + Ierr_q * p_gain);
 
-        // Vector modulation saturation, lock integrator if saturated
-        // TODO make maximum modulation configurable
+        // 电压矢量限幅：SVM 线性区上限是 sqrt3/2，这里只用其 80% 留裕量
+        // （死区、采样时刻偏差等）；超限时 dq 电压等比缩放，并让积分器略微回退，
+        // 避免饱和期间积分继续累积、退出饱和后严重过冲。
+        // TODO: 把最大调制比做成可配置项
         float mod_scalefactor = 0.80f * sqrt3_by_2 * 1.0f / std::sqrt(mod_d * mod_d + mod_q * mod_q);
         if (mod_scalefactor < 1.0f) {
             mod_d *= mod_scalefactor;
             mod_q *= mod_scalefactor;
-            // TODO make decayfactor configurable
+            // TODO: 把衰减系数做成可配置项
             v_current_control_integral_d_ *= 0.99f;
             v_current_control_integral_q_ *= 0.99f;
         } else {
@@ -154,19 +159,20 @@ ODriveIntf::MotorIntf::Error FieldOrientedController::get_alpha_beta_output(
         }
 
     } else {
-        // Voltage control mode
+        // 电压控制模式：直接把 Vd、Vq 给定换算成调制量（用于云台电机等）
         mod_d = V_to_mod * Vd;
         mod_q = V_to_mod * Vq;
     }
 
-    // Inverse park transform
+    // 反 Park 变换：把 dq 调制量旋回静止坐标系。
+    // 同样要做相位补偿，这次补到 output_timestamp（PWM 输出实际起作用的时间窗中点）。
     float pwm_phase = phase + phase_vel * ((float)(int32_t)(output_timestamp - ctrl_timestamp_) / (float)TIM_1_8_CLOCK_HZ);
     float c_p = our_arm_cos_f32(pwm_phase);
     float s_p = our_arm_sin_f32(pwm_phase);
     float mod_alpha = c_p * mod_d - s_p * mod_q;
     float mod_beta = c_p * mod_q + s_p * mod_d;
 
-    // Report final applied voltage in stationary frame (for sensorless estimator)
+    // 把最终施加的电压（静止坐标系）报告出去，供无感估计器使用
     final_v_alpha_ = mod_to_V * mod_alpha;
     final_v_beta_ = mod_to_V * mod_beta;
 
@@ -174,6 +180,7 @@ ODriveIntf::MotorIntf::Error FieldOrientedController::get_alpha_beta_output(
 
     if (Idq.has_value()) {
         auto [Id, Iq] = *Idq;
+        // 母线电流估算：假设功率守恒，把 dq 轴的视在功率折算成母线侧电流
         *ibus = mod_d * Id + mod_q * Iq;
         power_ = vbus_voltage * (*ibus).value();
     }

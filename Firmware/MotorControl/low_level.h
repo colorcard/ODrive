@@ -32,13 +32,13 @@ void safety_critical_arm_brake_resistor();
 void safety_critical_disarm_brake_resistor();
 void safety_critical_apply_brake_resistor_timings(uint32_t low_off, uint32_t high_on);
 
-// called from STM platform code
+// 由 STM 平台相关代码调用
 extern "C" {
 void vbus_sense_adc_cb(uint32_t adc_value);
 void pwm_in_cb(TIM_HandleTypeDef *htim);
 }
 
-// Initalisation
+// 初始化
 void start_adc_pwm();
 void start_pwm(TIM_HandleTypeDef* htim);
 void sync_timers(TIM_HandleTypeDef* htim_a, TIM_HandleTypeDef* htim_b,
@@ -48,7 +48,7 @@ void start_general_purpose_adc();
 void pwm_in_init();
 void start_analog_thread();
 
-// ADC getters
+// ADC 取值接口
 uint16_t channel_from_gpio(Stm32Gpio gpio);
 float get_adc_voltage(Stm32Gpio gpio);
 float get_adc_relative_voltage(Stm32Gpio gpio);

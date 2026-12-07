@@ -1,8 +1,8 @@
 /*
-* Convenience functions to load and store multiple objects from and to NVM.
+* 从 NVM 批量加载/保存多个对象的辅助实现。
 * 
-* The NVM stores consecutive one-to-one copies of arbitrary objects.
-* The types of these objects are passed as template arguments to Config<Ts...>.
+* NVM 中按顺序存放任意对象的逐字节拷贝，
+* 这些对象的类型通过模板参数传给 Config<Ts...>。
 */
 
 /* Includes ------------------------------------------------------------------*/
@@ -24,8 +24,8 @@
 /* Global variables ----------------------------------------------------------*/
 /* Private constant data -----------------------------------------------------*/
 
-// IMPORTANT: if you change, reorder or otherwise modify any of the fields in
-// the config structs without changing its total length, make sure to increment this number:
+// 重要：如果改动、重排或以其他方式修改了配置结构体的字段而总长度没变，
+// 务必把这个版本号加一，否则旧配置会被当成新配置读进来。
 static constexpr uint16_t config_version = 0x0001;
 
 /* Private variables ---------------------------------------------------------*/
@@ -33,64 +33,67 @@ static constexpr uint16_t config_version = 0x0001;
 /* Function implementations --------------------------------------------------*/
 
 /**
- * @brief Manages configuration load and store operations from and to NVM
+ * @brief 管理配置在 NVM 中的加载与保存
  * 
- * Usage:
+ * 加载流程：
  *  1. start_load()
- *  2. read() (as often needed)
- *  3. finish_load() (to see if all reads were successful and the CRC in the end is valid)
+ *  2. read()（按需调用多次）
+ *  3. finish_load()（确认所有读取都成功、且末尾 CRC 校验通过）
  * 
+ * 保存流程：
  *  1. prepare_store()
- *  2. write() (as often as needed)
+ *  2. write()（按需调用多次）
  *  3. start_store()
- *  4. write() (same sequence as before)
+ *  4. write()（与前面完全相同的顺序）
  *  5. finish_store()
  * 
- * The two store passes are required in order to measure the size on the first
- * pass. If the size increases between the first and second pass, finish_store()
- * will return an error.
+ * 保存要走两遍：第一遍只统计总长度，第二遍才真正写入。
+ * 如果两遍之间长度变大，finish_store() 会返回错误。
  */
 class ConfigManager {
 public:
     /**
-     * @brief Starts a load operation. This can be called at any time, even half
-     * way through a previous load operation.
+     * @brief 开始一次加载。
+     * 任何时候都可以调用，即使上一次加载还没做完也会重新开始。
      */
     bool start_load() {
         if (NVM_init() != 0) {
             return (load_state = kLoadStateFailed), false;
         }
         load_offset = 0;
+        // 用 CRC 初值异或版本号，这样版本号本身也参与校验
         load_crc16 = CONFIG_CRC16_INIT ^ config_version;
         load_state = kLoadStateInProgress;
         return true;
     }
 
     /**
-     * @brief Loads the next chunk from NVM.
-     * Note that this may return true even if invalid data was read. The user
-     * will know the final verdict by the return value of finish_load().
+     * @brief 从 NVM 读取下一块数据。
+     * 注意：即使读到的是无效数据，这里也可能返回 true；
+     * 最终结论要等 finish_load() 的返回值。
      */
     template<typename T>
     bool read(T* val) {
+        // 1 即 kLoadStateInProgress
         if (load_state != 1) {
             return (load_state = kLoadStateFailed), false;
         }
         size_t size = sizeof(T);
         if (NVM_read(load_offset, (uint8_t *)val, size) != 0)
             return (load_state = kLoadStateFailed), false;
+        // 边读边累加 CRC，避免二次遍历
         load_crc16 = calc_crc16<CONFIG_CRC16_POLYNOMIAL>(load_crc16, (uint8_t *)val, size);
         load_offset += size;
         return true;
     }
 
     /**
-     * @brief Checks the final state of the load operation.
-     * If this function returns false, it is possible that previous read()
-     * operations actually returned garbage.
+     * @brief 检查加载操作的最终结果。
+     * 返回 false 时，之前 read() 读到的内容可能是无效数据（旧版本或不完整）。
      */
     bool finish_load(size_t* occupied_size) {
         if (occupied_size) {
+            // 末尾还有 2 字节 CRC
             *occupied_size = load_offset + 2;
         }
 
@@ -105,11 +108,11 @@ public:
     }
 
     /**
-     * @brief Starts preparation of a new store operation.
+     * @brief 开始准备一次新的保存操作（第一遍：只统计长度）。
      */
     bool prepare_store() {
         if (store_state != kStoreStateIdle) {
-            // it might be possible to restart the store process from other states but let's be safe
+            // 理论上可以从其他状态重新开始，但为了保险起见直接判失败
             return (store_state = kStoreStateFailed), false;
         }
         store_offset = 0;
@@ -120,6 +123,7 @@ public:
 
     template<typename T>
     bool write(T* val) {
+        // 第一遍只累加偏移和 CRC，第二遍才真正写 NVM
         if (store_state == kStoreStateInProgress) {
             if (NVM_write(store_offset, (uint8_t*)val, sizeof(T)) != 0) {
                 return (store_state = kStoreStateFailed), false;
@@ -133,7 +137,7 @@ public:
     }
 
     /**
-     * @brief Finishes the prepare pass and starts the actual store pass.
+     * @brief 结束第一遍（统计长度）并开始真正的写入。
      */
     bool start_store(size_t* occupied_size) {
         if (occupied_size) {
@@ -143,13 +147,14 @@ public:
         if (store_state != kStoreStatePreparing) {
             return (store_state = kStoreStateFailed), false;
         }
-        store_offset += 2; // account for CRC16
+        store_offset += 2; // 末尾的 CRC16 也占空间
         if (store_offset > NVM_get_max_write_length()) {
             return (store_state = kStoreStateFailed), false;
         }
         if (NVM_start_write(store_offset) != 0) {
             return (store_state = kStoreStateFailed), false;
         }
+        // 重新从头写，偏移和 CRC 都复位
         store_offset = 0;
         store_crc16 = CONFIG_CRC16_INIT ^ config_version;
         store_state = kStoreStateInProgress;
@@ -157,9 +162,8 @@ public:
     }
 
     /**
-     * @brief Commits the store operation.
-     * If this function succeeds, the new configuration was successfully saved.
-     * If this function fails, the old configuration was not touched.
+     * @brief 提交保存操作。
+     * 成功则新配置已写入；失败则旧配置保持原样（不会出现半新半旧的配置）。
      */
     bool finish_store() {
         uint16_t crc16 = store_crc16;
@@ -173,6 +177,7 @@ public:
         return true;
     }
 
+    // 加载状态机：Idle → InProgress → Idle/Failed
     enum {
         kLoadStateIdle = 0,
         kLoadStateInProgress = 1,
@@ -181,6 +186,7 @@ public:
     size_t load_offset;
     size_t load_crc16;
 
+    // 保存状态机：Idle → Preparing（第一遍统计长度）→ InProgress（真正写入）→ Idle/Failed
     enum {
         kStoreStateIdle = 0,
         kStoreStatePreparing = 1,

@@ -2,6 +2,8 @@
 #include "pwm_input.hpp"
 #include "odrive_main.h"
 
+// 按 config_.pwm_mappings 里使能了 endpoint 的通道初始化输入捕获：
+// 双边沿触发，配合 on_capture() 里记录的引脚电平，用“上升沿→下降沿”的时间差得到高电平宽度
 void PwmInput::init() {
     TIM_IC_InitTypeDef sConfigIC;
     sConfigIC.ICPolarity = TIM_INPUTCHANNELPOLARITY_BOTHEDGE;
@@ -19,21 +21,23 @@ void PwmInput::init() {
     }
 }
 
-//TODO: These expressions have integer division by 1MHz, so it will be incorrect for clock speeds of not-integer MHz
+//TODO: 这些表达式按 1MHz 做了整数除法，时钟不是整数 MHz 时结果会不准
 #define TIM_2_5_CLOCK_HZ        TIM_APB1_CLOCK_HZ
-#define PWM_MIN_HIGH_TIME          ((TIM_2_5_CLOCK_HZ / 1000000UL) * 1000UL) // 1ms high is considered full reverse
-#define PWM_MAX_HIGH_TIME          ((TIM_2_5_CLOCK_HZ / 1000000UL) * 2000UL) // 2ms high is considered full forward
-#define PWM_MIN_LEGAL_HIGH_TIME    ((TIM_2_5_CLOCK_HZ / 1000000UL) * 500UL) // ignore high periods shorter than 0.5ms
-#define PWM_MAX_LEGAL_HIGH_TIME    ((TIM_2_5_CLOCK_HZ / 1000000UL) * 2500UL) // ignore high periods longer than 2.5ms
+#define PWM_MIN_HIGH_TIME          ((TIM_2_5_CLOCK_HZ / 1000000UL) * 1000UL) // 1ms 高电平对应满量程反向
+#define PWM_MAX_HIGH_TIME          ((TIM_2_5_CLOCK_HZ / 1000000UL) * 2000UL) // 2ms 高电平对应满量程正向
+#define PWM_MIN_LEGAL_HIGH_TIME    ((TIM_2_5_CLOCK_HZ / 1000000UL) * 500UL) // 短于 0.5ms 的高电平视为噪声丢弃
+#define PWM_MAX_LEGAL_HIGH_TIME    ((TIM_2_5_CLOCK_HZ / 1000000UL) * 2500UL) // 长于 2.5ms 的高电平视为无效帧丢弃
 #define PWM_INVERT_INPUT        false
 
 /**
- * @param channel: A channel number in [0, 3]
+ * @param channel: 通道号，范围 [0, 3]
  */
 void handle_pulse(int channel, uint32_t high_time) {
+    // 先丢弃明显不合法的高电平宽度（断线、噪声、帧间空闲）
     if (high_time < PWM_MIN_LEGAL_HIGH_TIME || high_time > PWM_MAX_LEGAL_HIGH_TIME)
         return;
 
+    // 再把 1ms–2ms 的范围夹紧，按比例映射到 mapping 配置的 [min, max]
     if (high_time < PWM_MIN_HIGH_TIME)
         high_time = PWM_MIN_HIGH_TIME;
     if (high_time > PWM_MAX_HIGH_TIME)
@@ -42,11 +46,14 @@ void handle_pulse(int channel, uint32_t high_time) {
     float value = odrv.config_.pwm_mappings[channel].min +
                   (fraction * (odrv.config_.pwm_mappings[channel].max - odrv.config_.pwm_mappings[channel].min));
 
+    // 结果直接写到映射的 fibre endpoint（例如某个 controller 的 input_pos）
     fibre::set_endpoint_from_float(odrv.config_.pwm_mappings[channel].endpoint, value);
 }
 
+// 中断上下文调用：双边沿触发时，CCR 里是边沿时刻的时间戳，
+// 这里用“本次下降沿 - 上次上升沿”算出高电平宽度
 /**
- * @param channel: A channel number in [0, 3]
+ * @param channel: 通道号，范围 [0, 3]
  */
 void PwmInput::on_capture(int channel, uint32_t timestamp) {
     static uint32_t last_timestamp[4] = { 0 };
@@ -60,6 +67,7 @@ void PwmInput::on_capture(int channel, uint32_t timestamp) {
         return;
     bool current_pin_state = gpio.read();
 
+    // 只在“上一拍是高、这一拍是低”时结算一个脉冲；首拍没有参考时间戳，跳过
     if (last_sample_valid[channel]
         && (last_pin_state[channel] != PWM_INVERT_INPUT)
         && (current_pin_state == PWM_INVERT_INPUT)) {
@@ -71,6 +79,8 @@ void PwmInput::on_capture(int channel, uint32_t timestamp) {
     last_sample_valid[channel] = true;
 }
 
+// 总入口：按捕获中断标志分发到各通道。CCRx 是捕获发生时刻的定时器计数值，
+// 由硬件锁存，所以中断里读到的时刻不受软件延迟影响。
 void PwmInput::on_capture() {
     if(__HAL_TIM_GET_FLAG(htim_, TIM_FLAG_CC1)) {
         __HAL_TIM_CLEAR_IT(htim_, TIM_IT_CC1);

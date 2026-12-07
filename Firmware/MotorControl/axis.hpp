@@ -67,26 +67,25 @@ public:
     };
 
     struct Config_t {
-        bool startup_motor_calibration = false;   //<! run motor calibration at startup, skip otherwise
-        bool startup_encoder_index_search = false; //<! run encoder index search after startup, skip otherwise
-                                                // this only has an effect if encoder.config.use_index is also true
-        bool startup_encoder_offset_calibration = false; //<! run encoder offset calibration after startup, skip otherwise
-        bool startup_closed_loop_control = false; //<! enable closed loop control after calibration/startup
-        bool startup_homing = false; //<! enable homing after calibration/startup
+        bool startup_motor_calibration = false;   //<! 启动时执行电机参数校准，否则跳过
+        bool startup_encoder_index_search = false; //<! 启动后执行编码器 index 搜索，否则跳过
+                                                // 仅当 encoder.config.use_index 也为 true 时才有效
+        bool startup_encoder_offset_calibration = false; //<! 启动后执行编码器偏置校准，否则跳过
+        bool startup_closed_loop_control = false; //<! 校准/启动流程结束后直接进入闭环控制
+        bool startup_homing = false; //<! 校准/启动流程结束后执行 homing
 
-        bool enable_step_dir = false; //<! enable step/dir input after calibration
-                                    //   For M0 this has no effect if enable_uart is true
-        bool step_dir_always_on = false; //<! Keep step/dir enabled while the motor is disabled.
-                                         //<! This is ignored if enable_step_dir is false.
-                                         //<! This setting only takes effect on a state transition
-                                         //<! into idle or out of closed loop control.
+        bool enable_step_dir = false; //<! 校准完成后启用 step/dir 输入
+                                    //   M0 上若 enable_uart 为 true，此项无效
+        bool step_dir_always_on = false; //<! 电机未使能时仍保持 step/dir 使能。
+                                         //<! enable_step_dir 为 false 时本项被忽略。
+                                         //<! 该设置只在状态切换到 idle 或退出闭环时生效。
 
         bool enable_sensorless_mode = false;
 
         float watchdog_timeout = 0.0f; // [s]
         bool enable_watchdog = false;
 
-        // Defaults loaded from hw_config in load_configuration in main.cpp
+        // 默认值在 main.cpp 的配置加载流程中由 hw_config 填入
         uint16_t step_gpio_pin = 0;
         uint16_t dir_gpio_pin = 0;
 
@@ -96,7 +95,7 @@ public:
 
         CANConfig_t can;
 
-        // custom setters
+        // 自定义 setter
         Axis* parent = nullptr;
         void set_step_gpio_pin(uint16_t value) { step_gpio_pin = value; parent->decode_step_dir_pins(); }
         void set_dir_gpio_pin(uint16_t value) { dir_gpio_pin = value; parent->decode_step_dir_pins(); }
@@ -147,7 +146,7 @@ public:
     void watchdog_feed();
     bool watchdog_check();
 
-    // True if there are no errors
+    // 无错误时返回 true
     bool inline check_for_errors() {
         return error_ == ERROR_NONE;
     }
@@ -166,7 +165,7 @@ public:
 
     void run_state_machine_loop();
 
-    // hardware config
+    // 硬件配置
     int axis_num_;
     uint16_t default_step_gpio_pin_;
     uint16_t default_dir_gpio_pin_;
@@ -189,16 +188,18 @@ public:
     const uint32_t stack_size_ = 2048; // Bytes
     volatile bool thread_id_valid_ = false;
 
-    // variables exposed on protocol
+    // 通过通信协议对外暴露的变量
     Error error_ = ERROR_NONE;
-    bool step_dir_active_ = false; // auto enabled after calibration, based on config.enable_step_dir
-    int64_t steps_ = 0; // Steps counted at interface
+    bool step_dir_active_ = false; // 校准后按 config.enable_step_dir 自动启用
+    int64_t steps_ = 0; // 接口层累计的 step 数
     uint32_t last_drv_fault_ = 0;
 
-    // updated from config in constructor, and on protocol hook
+    // 构造函数中从配置初始化，协议写入时也会同步更新
     Stm32Gpio step_gpio_;
     Stm32Gpio dir_gpio_;
 
+    // 状态机：requested_state_ 由上位机或启动流程写入；
+    // 状态机线程据此展开 task_chain_，current_state_ 始终是链头（task_chain_[0]）。
     AxisState requested_state_ = AXIS_STATE_STARTUP_SEQUENCE;
     std::array<AxisState, 10> task_chain_ = { AXIS_STATE_UNDEFINED };
     AxisState& current_state_ = task_chain_.front();
@@ -206,7 +207,7 @@ public:
     CAN_t can_;
 
 
-    // watchdog
+    // 看门狗
     uint32_t watchdog_current_value_= 0;
 };
 
