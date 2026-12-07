@@ -1,0 +1,362 @@
+% !TeX program = xelatex
+\documentclass[UTF8,a4paper,11pt,fontset=fandol]{ctexart}
+\usepackage[top=20mm,bottom=20mm,hmargin=23mm]{geometry}
+\usepackage{amsmath,amssymb,booktabs,tabularx,longtable,array}
+\usepackage{xcolor}
+\usepackage{hyperref}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta}
+\usepackage[font=small,labelfont=bf]{caption}
+\definecolor{navy}{HTML}{173653}
+\hypersetup{unicode,colorlinks,linkcolor=navy,urlcolor=navy,pdftitle={ODrive v3.x 固件代码分析}}
+\ctexset{section/format=\Large\bfseries\color{navy},subsection/format=\large\bfseries\color{navy}}
+\newcommand{\code}[1]{\nolinkurl{#1}}
+\newcommand{\src}[2]{\href{https://github.com/odriverobotics/ODrive/blob/3a2e4dd1bfbda9e4c534d5c7d8428a99c361e783/#1\#L#2}{\nolinkurl{#1}（#2 行）}}
+\newcolumntype{Y}{>{\raggedright\arraybackslash}X}
+\newcolumntype{P}[1]{>{\raggedright\arraybackslash}p{#1}}
+\setlength{\emergencystretch}{3em}
+\setlength{\parskip}{0.33em}
+\raggedbottom
+\title{\bfseries ODrive v3.x 固件代码分析\\[3pt]\large 架构、实时控制与验证边界}
+\author{}
+\date{2026 年 12 月 3 日}
+\begin{document}
+\maketitle
+
+\noindent\textbf{基线}\quad \code{3a2e4dd1bfbda9e4c534d5c7d8428a99c361e783}\\
+\textbf{版本描述}\quad \code{fw-v0.5.6-5-g3a2e4dd1}\\
+\textbf{参考目标}\quad ODrive \code{v3.6-56V}，STM32F405，双轴
+
+\begin{abstract}
+电机控制的主路径由 TIM1/TIM8 触发的 ADC 采样、TIM8 更新中断、软件触发的控制中断以及定时器比较寄存器更新组成。按板级常量计算，PWM 载波为 24~kHz，TIM8 更新事件为 16~kHz，电流与外环算法以 8~kHz 调用。FreeRTOS 线程负责轴状态迁移、校准和通信等工作。本文沿这条路径追踪采样、估计、命令、输出和故障处理，并记录可复现的主机试验。两轴的时序依赖、ADC 完成标志等待和共享母线回生是后续验证的重点。
+\end{abstract}
+
+\setcounter{tocdepth}{1}
+\tableofcontents
+
+\section{基线、范围与证据}
+仓库说明公开固件面向 ODrive v3.x。本文以 \code{v3.6-56V} 为板级阅读基准，并追踪其他 v3.x 编译分支；实体板型号和实际运行配置未提供。构建表中列出 v3.1--v3.6 的不同电压变体，还留有 v4 条目，当前检出的 \code{Firmware/Board} 只有 v3 实现。涉及 GPIO、分流、电压分压、制动电阻默认值和 OTP 的结论以对应板版为准。\src{README.md}{1}；\src{Firmware/Tupfile.lua}{314}；\src{Firmware/Board/v3/Inc/board.h}{23}
+
+文中以固定提交的路径和行号定位源码。频率、相位补偿时差等数值依据代码推导。实际执行的检查独立列在第~\ref{sec:baselines} 节。行为风险来自源码路径与假设输入，需用配套《仿真与验证计划》指定的试验确认。
+
+\section{工程结构与启动}
+\noindent\begin{tabularx}{\linewidth}{@{}P{.28\linewidth}YY@{}}
+\toprule
+源码层 & 职责 & 入口与产物 \\
+\midrule
+\code{Firmware/Board/v3} & STM32 启动、时钟、定时器、ADC、DMA、GPIO 和双轴实例 & \code{startup_stm32f405xx.s}、\code{board.cpp}、\code{Src/adc.c}、\code{Src/tim.c} \\
+\code{Firmware/MotorControl} & 轴状态机、运动控制、编码器、FOC、电机辨识、保护和板级配置 & \code{main.cpp}、\code{axis.cpp}、\code{controller.cpp}、\code{motor.cpp}、\code{foc.cpp} \\
+\code{Firmware/Drivers}、\code{ThirdParty} & DRV8301、STM32 Flash、GPIO、SPI 仲裁、HAL、CMSIS、FreeRTOS 和 USB 依赖 & \code{drv8301}、\code{stm32_nvm.c} 及 Tup 包定义 \\
+\code{Firmware/communication}、\code{Firmware/fibre-cpp} & 主机传输、命令解析、端点分发与 CANSimple & USB、UART、I2C、CAN 服务；YAML 生成的接口 \\
+\code{Firmware/Tests}、\code{tools}、\code{analysis} & 主机测试、台架驱动、Python 工具、分析和模型示例 & doctest、台架 YAML、\code{odrivetool}、仿真脚本 \\
+\bottomrule
+\end{tabularx}
+
+\subsection{构建与接口生成}
+\code{Firmware/Makefile} 先生成 \code{autogen/version.c}，再调用 Tup；Tup 调用 ARM GCC，使用 C99、C++17，v3 目标使用 Cortex-M4 单精度 FPU 及 hard-float ABI。接口源 \code{odrive-interface.yaml} 通过生成器和 Jinja 模板构建 \code{interfaces.hpp}、\code{function_stubs.hpp}、\code{endpoints.hpp}、\code{type_info.hpp}，并在 Makefile 路径更新 Python/Arduino 枚举与 CAN DBC。固件产物包括 ELF、HEX、BIN，调试配置可额外生成反汇编。接口定义、生成结果与配套主机工具应按同一提交关联。CI 定义了板版矩阵，包括 Linux 上的多个 v3 配置及跨平台 v3.6-56V 调试编译。\src{Firmware/Makefile}{30}；\src{Firmware/Tupfile.lua}{337}；\src{Firmware/Tupfile.lua}{423}；\src{.github/workflows/firmware.yaml}{11}
+
+\subsection{启动顺序与配置}
+汇编阶段先执行早期启动检查。C++ 入口读取 UID 生成通信序列号，随后执行 \code{system_init()}，按 \code{start_load}、\code{read}、\code{finish_load}、\code{apply} 的顺序加载配置。加载校验或应用失败会清成默认配置并再次应用。板级初始化和 GPIO 复用依赖配置。RTOS 启动任务依次建立 USB、通用 ADC、通信、PWM 输入、绝对编码器片选和驱动/编码器配置，然后启动 PWM/ADC 与模拟输入任务。程序检查双电机的电流测量是否就绪，最多执行约 2 秒的等待循环，随后启动两个轴状态机任务并设置 \code{fully_booted}。这个标志代表启动任务完成，电机校准和闭环准入仍由轴状态决定。\src{Firmware/MotorControl/main.cpp}{519}；\src{Firmware/MotorControl/main.cpp}{597}；\src{Firmware/MotorControl/main.cpp}{643}
+
+\subsection{板级资源、板版差异与 Flash 布局}
+\noindent\begin{tabularx}{\linewidth}{@{}P{.21\linewidth}YY@{}}
+\toprule
+资源 & 轴 0 / 轴 1 & 与验证相关的差异 \\
+\midrule
+电机 PWM & TIM1 / TIM8，三路互补输出 & 两路 DRV8301 驱动和两分流测量。TIM2 单独控制公共制动支路。 \\
+增量编码器 & TIM3 / TIM4，GPIO 索引 & 两轴绝对 SPI 与门极驱动共用 SPI3 仲裁器，各设备有自己的片选。 \\
+电流 ADC & ADC2/3 注入 / ADC2/3 常规 & 板版 v3.1--v3.3 选 $675\,\mu\Omega$，v3.4 及以后选 $500\,\mu\Omega$。 \\
+母线和热敏 & ADC1 注入测母线，ADC1 常规 DMA 服务通用输入 & 24~V 配置的分压换算比为 11，高压配置为 19。轴 1 板载热敏输入在较早板版和 v3.3 起有不同通道。 \\
+GPIO 输入 & TIM5 输入捕获，EXTI 处理索引和步进边沿 & v3.4 及更早的 GPIO 编号存在保留间隙。实板引脚以板版对应表和复用配置核对。 \\
+默认制动电阻 & 共享制动配置 & v3.5 起的高压配置默认 $2\,\Omega$，其余该条件分支默认 $0.47\,\Omega$。缺省配置中的制动使能为 false。 \\
+\bottomrule
+\end{tabularx}
+
+STM32 链接脚本为程序划出 768~KiB Flash，保留最后 256~KiB 给 NVM，另有 128~KiB 主 SRAM 和 64~KiB CCM。\code{.data} 在主 SRAM 运行，初值由 Flash 装载。\code{.ccmram} 标为 NOLOAD，统计输出的 bss 栏把多个地址段合计，运行余量须按地址区间和用途区分。参考 ELF 的 \code{size -A} 显示 \code{.data} 3268~B、\code{.bss} 60676~B、\code{.noinit} 4~B、\code{._user_heap_stack} 17408~B、\code{.ccmram} 65536~B。按这些链接段计算，主 SRAM 已划定 81356~B，约占 62.1\%；还应用运行期 FreeRTOS 栈高水位与最小剩余堆验证实际空间。\src{Firmware/Board/v3/board.cpp}{39}\quad\src{Firmware/Board/v3/board.cpp}{75}\quad\src{Firmware/Board/v3/Inc/board.h}{25}\quad\src{Firmware/Board/v3/STM32F405RGTx_FLASH.ld}{42}\quad\src{Firmware/MotorControl/main.cpp}{261}
+
+\subsection{启动阶段的可观测分叉}
+\begin{enumerate}
+  \item \textbf{复位与板版识别。} 早期启动检查处理重启 cookie。系统初始化读取 OTP 板版信息，空白 OTP 按板代码切换到编译携带的数据，已写 OTP 与编译目标的核验由板级函数执行。保存配置后按启动路径重新应用 GPIO 和通信设置。旧板 DFU 的硬件差异在 \code{enter_dfu_mode()} 中有显式分支。
+  \item \textbf{PWM 预置与待命。} 初始化先对轴执行 \code{disarm()}，写三相 50\% 比较值并打开通道位，主输出由 MOE 屏蔽。ADC 使能并等待稳定后开始同步计时，TIM2 制动从浮空状态启动。准备结束仍需观察 \code{current_meas}、门驱就绪和轴错误。
+  \item \textbf{轴进入和退出。} 请求状态触发校准、归零或闭环接线。使能时固件先设置 \code{is_armed_}、控制律和初始状态，后续有效 PWM 计算才设置自动输出位 AOE，由定时器更新衔接到 MOE。故障撤销时清 AOE 和 MOE，按配置控制机械抱闸。验证须分别记录软件使能、MOE 位与实际互补输出波形。特别地，制动电阻配置已启用但制动输出未使能时，\code{Motor::arm()} 置错误位，函数返回值仍为 true，启用结果须读取状态及错误。
+\end{enumerate}
+\src{Firmware/Board/v3/board.cpp}{266}\quad\src{Firmware/MotorControl/main.cpp}{197}\quad\src{Firmware/MotorControl/low_level.cpp}{140}\quad\src{Firmware/MotorControl/motor.cpp}{177}\quad\src{Firmware/MotorControl/motor.cpp}{266}
+
+\section{双轴实时调度与采样时序}
+\label{sec:timing}
+\subsection{时钟、事件与优先级}
+TIM1/TIM8 中心对齐，时钟 $f_t=168\,\mathrm{MHz}$、周期常量 $N=3500$、重复计数 $R=2$、预分频为零。按固件计时公式，
+\[
+ f_{\mathrm{PWM}}=\frac{f_t}{2N}=24\,\mathrm{kHz},\qquad
+ T_{\mathrm{UEV}}=\frac{N(R+1)}{f_t}=62.5\,\mu\mathrm{s},\qquad
+ T_s=2 T_{\mathrm{UEV}}=125\,\mu\mathrm{s}.
+\]
+两种计数方向交替，每隔一个 TIM8 更新事件才启动控制回调。位置、速度、传感器估计和电流控制均按同一 $T_s$ 推进，闭环带宽由相应增益、延迟与被控对象决定。TIM1 起始计数偏置 $\Delta_0=N/2-128=1622$ tick，约为 $9.65\,\mu\mathrm{s}$。TIM1/TIM8 的死区寄存器值为 20，按定时器时钟换算的名义设置约为 119~ns，实际栅极死区应以波形为准。\src{Firmware/Board/v3/Inc/main.h}{69}；\src{Firmware/Board/v3/Inc/board.h}{70}；\src{Firmware/Board/v3/Src/tim.c}{68}；\href{https://www.st.com/resource/en/reference_manual/dm00031020-stm32f405-415-stm32f407-417-stm32f427-437-and-stm32f429-439-advanced-arm-based-32-bit-mcus-stmicroelectronics.pdf}{ST RM0090}
+
+TIM8 更新中断优先级为 0。板代码将控制中断映射到 \code{OTG_HS_IRQn}，由 \code{NVIC->STIR} 软件触发，优先级为 5。板上的 USB 通信另用 \code{OTG_FS_IRQHandler}。采样中断调用 \code{sampling_cb()} 捕获两轴编码器输入，控制中断可调用 CMSIS RTOS 接口。FreeRTOS tick 为 1~kHz，轴任务通过控制回调发出的信号推进需要与控制周期同步的过程。\src{Firmware/Board/v3/board.cpp}{23}；\src{Firmware/Board/v3/board.cpp}{309}；\src{Firmware/Board/v3/board.cpp}{588}；\src{Firmware/Board/v3/Inc/FreeRTOSConfig.h}{101}；\src{Firmware/MotorControl/axis.cpp}{106}
+
+\subsection{采样、运算和 PWM 的因果链}
+设向上计数对应的 TIM8 控制时间戳为 $t$，设 $D=N(R+1)$。图~\ref{fig:timing} 和下表用 tick 表示源码显式传递的时间戳。相位补偿所用的 PWM 时间戳与比较寄存器写入及 PWM 边沿是不同的观测点。
+
+\noindent\begin{tabularx}{\linewidth}{@{}P{.23\linewidth}P{.25\linewidth}Y@{}}
+\toprule
+阶段 & M0 / M1 软件时间戳 & 行为 \\
+\midrule
+TIM8 向上计数 & 控制基准 $t$ & 采样编码器并触发控制中断；方向连续相同则报告定时器事件遗漏并撤销两轴驱动。 \\
+真实电流读取 & $t-\Delta_0$ / $t$ & ADC1 注入通道读母线，ADC2/3 注入通道供 M0，常规通道供 M1；从 B、C 两相重建 A 相。PWM 主输出关闭时为启动逻辑提供零电流近似。 \\
+控制更新 & $t$ & 运行保护和估计、外环控制，更新两轴电流控制所需的给定与电角度。 \\
+TIM8 向下计数 & $t+D$ & 利用对应的零矢量采样更新直流偏置；中断先将两轴三个比较值预写为 50\% 的中心值，正常路径随后覆盖。 \\
+PWM 更新 & $t+3D-\Delta_0$ / $t+3D$ & 计算补偿相位、得到占空比并更新比较寄存器。退出前检查期间恰好收到一次预期的 TIM8 更新。 \\
+\bottomrule
+\end{tabularx}
+
+ADC1/2/3 注入转换来自 TIM1 TRGO，ADC2/3 常规转换来自 TIM8 TRGO。读取函数联合检查 \code{JEOC/EOC}，首次或第二次读取标志不全会报 \code{ERROR_BAD_TIMING}。第二次读取前有一段等待 ADC2 \code{EOC} 的忙循环。源码在等待循环内部无超时；持续缺失时，此次控制中断无法走到末端的截止检查。50\% 是三个桥臂的比较值相同这一时序回退动作，功率输出是否撤销还取决于定时器 MOE、驱动与后续保护。此处是永久丢事件和硬断驱动试验的主要观察点。\src{Firmware/Board/v3/Src/adc.c}{107}；\src{Firmware/Board/v3/board.cpp}{418}；\src{Firmware/Board/v3/board.cpp}{477}
+
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[x=1cm,y=1cm,font=\small,
+    every node/.style={text=navy},axis/.style={draw=navy!65,-{Latex[length=2mm]}}]
+  \draw[axis] (2.25,0) -- (15.4,0) node[right] {$t_{\rm tick}$};
+  \foreach \x/\time in {3.1/{t},6.65/{t+D},10.2/{t+2D},13.75/{t+3D}} {
+    \draw[navy!32,densely dashed] (\x,0.08) -- (\x,-2.18);
+    \fill[navy] (\x,0) circle (1.5pt);
+    \node[above=2pt] at (\x,0) {$\time$};
+  }
+  \node[anchor=west] at (0,-0.51) {TIM8 方向};
+  \node[anchor=west] at (0,-1.19) {M1 采样/输出};
+  \node[anchor=west] at (0,-1.89) {M0 采样/输出};
+  \node[anchor=west] at (3.13,-0.51) {向上，触发控制};
+  \node[anchor=west] at (6.68,-0.51) {向下，暂写 50\%};
+  \node[anchor=west] at (10.23,-0.51) {向上，下一拍};
+  \foreach \y/\xa/\xb/\xc in {-1.19/3.1/6.65/13.75,-1.89/2.55/6.10/13.20} {
+    \fill[teal!65!black] (\xa,\y) circle (2pt);
+    \fill[teal!65!black] (\xb,\y) circle (2pt);
+    \fill[orange!75!black] (\xc,\y) circle (2pt);
+    \node[anchor=west] at (\xa+0.08,\y) {真实电流};
+    \node[anchor=west] at (\xb+0.08,\y) {零偏样本};
+    \node[anchor=east] at (\xc-0.09,\y) {本拍 PWM 相位参考};
+  }
+\end{tikzpicture}
+\caption{双轴采样和 PWM 相位参考的时间戳。横轴以 tick 表示，$D=10500$；两个 PWM 标记表示用于相位补偿的时间戳，CCR 写入和输出边沿需独立测量。}
+\label{fig:timing}
+\end{figure}
+
+\subsection{周期内的数据新鲜度}
+\code{ODrive::control_loop_cb()} 先给相关输出端口增加年龄，然后轮询 UART、采集示波数据、更新限位并检查轴与看门狗。接下来更新热敏与两轴编码器，随后按轴号依次执行无感估计、\code{Controller}、开环生成器、\code{Motor} 和 FOC 输入更新。\code{OutputPort::present()} 仅返回年龄为零的数据，\code{previous()} 读取恰好上一拍的值，\code{any()} 可读取旧值。编码器跨轴读取受到先更新全部编码器的保护；镜像模式还读取对方本拍转矩，轴 0 镜像轴 1 时可能遇到尚未产生的值。两种方向、轴上电和控制模式切换都应覆盖。\src{Firmware/MotorControl/main.cpp}{364}；\src{Firmware/MotorControl/component.hpp}{26}；\src{Firmware/MotorControl/controller.cpp}{223}
+
+\subsection{ADC 数值链、偏置状态与采样可用性}
+设 12 位原始电流 ADC 码为 $n$，反向放大换算为 $1/G$，板配置的分流为 $R_{\rm sh}$。驱动就绪并且码值落在由 0.3--3.0~V 换算的整数上下界内时，电流转换为
+\[
+ i_{\rm raw}=\frac{(n-2048)(3.3/4096)}{G R_{\rm sh}} .
+\]
+DRV8301 由可请求量程选取 10、20、40 或 80 倍增益。软件电流能力估计为 $0.90\times1.35/(G R_{\rm sh})$，零偏容限为其 10\%。例如仅作换算检查，若 $G=20$、$R_{\rm sh}=500\,\mu\Omega$，理想码距约 $0.0806$~A，计算能力约 121.5~A。后者是该增益下的代码换算上界，板、电机和实验电源的许可电流独立确定。母线码按 ADC 参考和分压比例换算。\src{Firmware/MotorControl/motor.cpp}{316}\quad\src{Firmware/Drivers/DRV8301/drv8301.cpp}{21}\quad\src{Firmware/MotorControl/motor.cpp}{397}\quad\src{Firmware/Board/v3/Inc/board.h}{120}\quad\src{Firmware/MotorControl/low_level.cpp}{315}
+
+零偏通道每拍用 $b_{k+1}=b_k+\min(T_s/\tau,1)(i_{\rm zero,k}-b_k)$ 更新三相估计。偏置有效要求累计时间不少于 $7.5\tau$ 且三相都低于幅值上限。若零偏样本缺失，代码清除偏置与累计时间。正常测流将同相偏置从真实电流样本中扣除。每次开始使能后的前两拍测流回调提供零值，撤销输出时的零读数按板级软件近似处理。诊断时应保存 ADC 标志、码、驱动就绪、零偏有效、重建电流和被控电机的同一时刻状态。\src{Firmware/MotorControl/motor.cpp}{601}\quad\src{Firmware/MotorControl/motor.cpp}{667}\quad\src{Firmware/Board/v3/board.cpp}{418}
+
+\subsection{时间戳回卷和性能统计陷阱}
+32 位时间戳在 168~MHz 对应约 25.57~s 的模数跨度。板事件以无符号 tick 运算保持短间隔差值，FOC 按有符号差修正相位。测试须覆盖回卷前后相同的角度差、两轴采样偏置和下一拍位置。\code{TaskTimer} 另用 TIM13 的计数值换算到 TIM1/8 tick，起止值相减后更新长度与最大值。当测量区间跨 TIM13 重载，直接相减可能得出伪大值。截止余量需由外部时间基或经回卷处理的独立计数计算。调试版、释放版及探针开关可改变耗时，测试记录应包含这三个条件。\src{Firmware/Board/v3/board.cpp}{474}\quad\src{Firmware/Board/v3/Src/tim.c}{363}\quad\src{Firmware/MotorControl/task_timer.hpp}{12}\quad\src{Firmware/MotorControl/foc.cpp}{70}
+
+\section{轴状态、估计与运动控制}
+\subsection{轴状态与校准}
+\code{Axis::run_state_machine_loop()} 把 \code{requested_state_} 展开为任务链。启动序列按配置选择电机校准、索引搜索、编码器偏移、归零、闭环，再回 IDLE。全校准序列执行电机校准、霍尔模式相应极性校准、可选索引搜索和偏移校准。霍尔相位校准是单独状态。进入闭环检查电机已校准，以及有感路径编码器方向已配置；编码器估计有效性和组件错误继续影响首次及后续输出。失败清理任务链并回到 IDLE。进入有感闭环时控制器以当前估计位置初始化给定；无感启用时用开环加速完成接管，通过无感估计提供速度与相角，位置估计端口断开。配置项默认不开启自动校准或自动闭环。\src{Firmware/MotorControl/axis.cpp}{259}；\src{Firmware/MotorControl/axis.cpp}{454}；\src{Firmware/MotorControl/axis.hpp}{69}
+
+对于高电流和 ACIM 型，电机校准先以静止注入估计相电阻，再用交替电压和电流变化估计相电感，并更新 PI 增益。程序检查电阻可用性、相电流平衡及电感范围。Gimbal 路径跳过这两项辨识，正常驱动走电压控制。电机 R/L 标定、编码器偏移校准与每周期的 ADC 电流零偏估计是三个独立过程。ADC 零偏采用一阶滤波，按持续时间和偏置幅值判定可用；门驱未就绪及 ADC 转换越界可造成电流不可用。\src{Firmware/MotorControl/motor.cpp}{295}；\src{Firmware/MotorControl/motor.cpp}{415}；\src{Firmware/MotorControl/motor.cpp}{493}；\src{Firmware/MotorControl/motor.cpp}{601}
+
+\subsection{位置、速度和电角度来源}
+\begin{itemize}
+  \item 增量编码器以定时器计数的 16 位回卷差更新多圈计数，索引中断参与参考位置建立。数字霍尔用合法的六状态序列解码，支持极性与相位标定。Sin/Cos 通过 ADC 比例电压采样和角度计算生成等效计数。
+  \item 绝对 SPI 支持 AMS、CUI、AEAT、RLS、MA732 源码模式，使用 SPI 仲裁与回调。协议格式和校验分支随设备模式而异。未及时更新会累积 SPI 错误率状态。
+  \item 编码器 PLL 在计数域预测与校正，低速区带归零，输出机械位置（turn）、速度（turn/s）和单圈或圆周位置。换相角以编码器偏移、方向、插值与极对数换算为电角度（rad）和电角速度（rad/s）。
+  \item 无感路径用定子电压历史、测量电流及相电阻和电感估计转子磁链，再用 PLL 估计电角度和速度；低速启动按开环爬升方案单独验证。ACIM 路径另有磁链和滑差估计，定子电角度供电流控制。该路径需要独立的感应机模型及辨识数据。
+\end{itemize}
+\src{Firmware/MotorControl/encoder.cpp}{477}；\src{Firmware/MotorControl/encoder.cpp}{562}；\src{Firmware/MotorControl/encoder.cpp}{653}；\src{Firmware/MotorControl/sensorless_estimator.cpp}{13}；\src{Firmware/MotorControl/acim_estimator.cpp}{5}
+
+\subsection{给定处理与级联律}
+\code{input_mode} 决定给定的产生过程，\code{control_mode} 决定启用哪层反馈。已实现输入包括保持、直通、速度斜坡、转矩斜坡、位置二阶滤波、双轴镜像、梯形轨迹和调试正弦激励。轨迹规划考虑初始速度、方向、停止距离、加减速与可达峰值；轨迹终止后保持最终位置。Step/Dir 累积整数步数再换算为位置，圆周给定需由配置提供有效回卷区间。抗齿槽表通过位置相关的前馈补偿转矩。
+
+用 $x$（turn）和 $v$（turn/s）表示外环量，PMSM 的基本位置和速度路径可写成
+\[
+ v_{\mathrm{des}}=v_{\mathrm{ff}}+K_x(x^*-\hat x),\qquad
+ \tau_{\mathrm{raw}}=\tau_{\mathrm{ff}}+\tau_{\mathrm{cog}}+
+       \gamma K_v(v_{\mathrm{des}}-\hat v)+\tau_I .
+\]
+实际首先按配置限制速度给定，最终将转矩限制在可用范围。圆周位置使用回卷误差，$\gamma$ 表示可启用的近目标增益调度；转矩限幅时速度积分状态乘 $0.99$，其他速度闭环周期按误差积分，并施加积分上限。转矩模式可用速度约束导出正负转矩边界；超速、估计无效和 spinout（滤波机械功率与电功率异常）具有独立判据。ACIM 速度增益另考虑磁链。\src{Firmware/MotorControl/controller.cpp}{131}；\src{Firmware/MotorControl/controller.cpp}{245}；\src{Firmware/MotorControl/controller.cpp}{285}；\src{Firmware/MotorControl/trapTraj.cpp}{10}
+
+\subsection{辨识、估计与轨迹的计算细节}
+电阻辨识在静止坐标系沿 $\alpha$ 轴用固定积分增益追踪试验电流 $I^*$，以结束时的 $V_{\rm test}/I^*$ 估相电阻。轴任务最多等待 3000 个 1~ms 延时，超过允许试验电压时标记异常。电流平衡检验为 $|I_\beta|/I^*>0.2$ 或 $I_\beta$ 为 NaN。电感辨识翻转试验电压并累计符号归一的 $\Delta I$，按 $\hat L=|V_{\rm test}|/(\Delta I/\Delta t)$ 得到估计。任务最多等待 1250 个 1~ms 延时，允许估值区间为 $2$--$4000\,\mu\mathrm H$。这些时限是循环上限，要求未被新状态打断且驱动依然使能。\src{Firmware/MotorControl/motor.cpp}{12}\quad\src{Firmware/MotorControl/motor.cpp}{92}\quad\src{Firmware/MotorControl/motor.cpp}{416}\quad\src{Firmware/MotorControl/motor.cpp}{457}
+
+编码器 PLL 在计数域用 $K_p=2\omega_{\rm pll}$、$K_i=K_p^2/4$。更新先预测 $\hat n^- = \hat n+T_s\hat v_n$，再以码域残差修正位置和速度，单圈分支施加回卷。代码要求 $T_sK_p<1$，故 8~kHz 下参数上界为 $\omega_{\rm pll}<4000\,\mathrm{s^{-1}}$。这一条件来自实现的离散判据，适合做边界测试。稳定性能、编码器延迟与量化仍需测量。换相角按修正后的计数、插值、方向和极对数计算。无感估计器也使用同型 PLL，但正式输出的相角来自磁链的 \code{fast_atan2}，使用 PLL 的估计速度。\src{Firmware/MotorControl/encoder.cpp}{120}\quad\src{Firmware/MotorControl/encoder.cpp}{772}\quad\src{Firmware/MotorControl/sensorless_estimator.cpp}{22}\quad\src{Firmware/MotorControl/sensorless_estimator.cpp}{91}
+
+在无感磁链观测器中，按源码先用上一段历史电压做预测，再用磁链幅值误差更新。以 $\boldsymbol\psi$ 为状态、$\boldsymbol\eta$ 为估计的永磁磁链，有
+\[
+ \boldsymbol\psi^- = \boldsymbol\psi_k+T_s(\mathbf v_{\rm hist}-R_s\mathbf i_k),
+ \qquad \boldsymbol\eta^- = \boldsymbol\psi^- -L_s\mathbf i_k,
+\]
+\[
+ \boldsymbol\psi_{k+1}=\boldsymbol\psi^-+
+ T_s\frac{g}{2\lambda_m^2}
+ (\lambda_m^2-\|\boldsymbol\eta^-\|^2)\boldsymbol\eta^- .
+\]
+实现的历史电压经两级保存，与当前测流对应前两拍计算出的电压。ACIM 的转子磁链状态在实现中用 A 归一化，取给定 $i_d^*,i_q^*$ 计算 $\dot\psi_r=k_s(i_d^*-\psi_r)$ 和 $\omega_{\rm slip}=k_s i_q^*/\psi_r$。滑差无效或每拍对应相位超过 0.1~rad 时置零，再累加定子换相偏移。ACIM 路径的状态、给定和物理 plant 校准各自记录。\src{Firmware/MotorControl/sensorless_estimator.cpp}{13}\quad\src{Firmware/MotorControl/sensorless_estimator.cpp}{57}\quad\src{Firmware/MotorControl/acim_estimator.cpp}{15}
+
+轨迹方向根据目标位移与初速刹停位移 $\operatorname{sgn}(v_i)v_i^2/(2D_{\max})$ 的差决定。行程允许时以 $v_r$ 巡航，短程把巡航段压到零并重新求峰值，过速进入双减速分支。对带符号加速度 $A_r,D_r$，
+\[
+ T_a=(v_r-v_i)/A_r,\qquad T_d=-v_r/D_r,\qquad
+ x_{\rm ramps}=(v_r+v_i)T_a/2+v_rT_d/2 .
+\]
+正值的限速、加速和减速界是规划输入的物理前提。该生产规划函数内部直接除以这些量，边界验证应单独覆盖零值、不合理值和运行中改目标。验证连续性时在 $T_a$、$T_a+T_v$ 和 $T_f$ 左右取样，分别比较位置、速度和允许不连续的加速度。\src{Firmware/MotorControl/trapTraj.cpp}{18}\quad\src{Firmware/MotorControl/trapTraj.cpp}{64}
+
+\section{电机执行链与 FOC}
+图~\ref{fig:control} 给出高电流 PMSM 的主信号链。
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[x=1cm,y=1cm,font=\small,
+  controlblock/.style={draw=navy!60,fill=navy!6,text=navy,rounded corners=2pt,
+   text width=2.45cm,minimum height=1.05cm,align=center,inner sep=3pt},
+  flow/.style={draw=navy!75,line width=.65pt,-{Latex[length=2mm]}}]
+  \node[controlblock] (input) at (1.40,0) {\textbf{输入处理}\\轨迹与斜坡};
+  \node[controlblock] (outer) at (4.64,0) {\textbf{位置与速度环}\\输出转矩给定};
+  \node[controlblock] (motor) at (7.88,0) {\textbf{Motor}\\限幅、$i^*_{d,q}$、前馈};
+  \node[controlblock] (foc) at (11.12,0) {\textbf{FOC 与 SVM}\\三相占空比};
+  \node[controlblock] (plant) at (14.36,0) {\textbf{功率级与电机}\\相电流与位置};
+  \node[controlblock] (encoder) at (7.88,-1.45) {\textbf{编码器或无感}\\速度与换相角};
+  \draw[flow] (input) -- (outer);
+  \draw[flow] (outer) -- (motor);
+  \draw[flow] (motor) -- (foc);
+  \draw[flow] (foc) -- (plant);
+  \draw[flow] (plant.south) |- (encoder.east);
+  \draw[flow] (encoder.west) -| (outer.south);
+  \draw[flow] (encoder.north east) -| (foc.south west);
+  \draw[flow,densely dashed] (plant.north) -- ++(0,.36) -| node[above,near start,anchor=south east]
+    {ADC 相电流} (foc.north);
+\end{tikzpicture}
+\caption{高电流 PMSM 控制主链。有感外环可用位置与速度，无感路径仅将速度送入外环。FOC 同时使用相电流和换相角。}
+\label{fig:control}
+\end{figure}
+\subsection{转矩到电压或电流}
+以常规高电流 PMSM 路径为例，\code{Motor::update()} 在方向、可用电流及转矩常数约束下把转矩换算为 $i_q^*$，先限制 $i_d^*$，再按剩余电流圆约束钳制 $i_q^*$。可用电流取配置、驱动/检测能力和两路温度降额的限制；Gimbal 模式具有电压语义，ACIM 路径可启用自励磁并按转子磁链换算。可选 $R$、$\omega L$、反电动势项加入电压前馈。电流 PI 以配置带宽 $\omega_b$ 和单一相电感、电阻设定 $K_p=L\omega_b$、$K_i=(R/L)K_p$，对强凸极电机的不同轴电感需在仿真单独处理。\src{Firmware/MotorControl/motor.cpp}{295}；\src{Firmware/MotorControl/motor.cpp}{365}；\src{Firmware/MotorControl/motor.cpp}{515}
+
+\subsection{电流采样、坐标变换和调制}
+两分流重建后，代码用 $i_\alpha=i_a$、$i_\beta=(i_b-i_c)/\sqrt{3}$。采样角与输出角分别按各自的时间戳外推，
+\[
+ \theta_{\mathrm{event}}=\theta_{\mathrm{ctrl}}+
+     \omega_e\frac{t_{\mathrm{event}}-t_{\mathrm{ctrl}}}{f_t},\qquad
+ \begin{bmatrix}i_d\\i_q\end{bmatrix}
+ =\begin{bmatrix}\cos\theta_i & \sin\theta_i\\
+ -\sin\theta_i & \cos\theta_i\end{bmatrix}
+ \begin{bmatrix}i_\alpha\\i_\beta\end{bmatrix}.
+\]
+代码在无符号 tick 差上做有符号解释，并对电流样本与控制拍相隔过远的情况报错。v3 阈值为 1878 tick，约 $11.18\,\mu\mathrm{s}$。PMSM 电流模式计算 $v_{d,q}=v_{d,q,\mathrm{ff}}+K_p(i^*_{d,q}-i_{d,q})+z_{d,q}$，除以 $2V_{\mathrm{bus}}/3$ 得到调制向量。向量超过 $0.80\sqrt{3}/2$ 时按比例缩小，积分值乘 $0.99$，其余周期按电流误差积分。电压模式直接按母线归一化。逆 Park 后用 SVM 生成三相占空比，缺失估计、无效调制或超范围返回错误。该路径还估算 $I_{\mathrm{bus}}=m_d i_d+m_q i_q$ 并报告估算功率。母线实测电压来自 ADC。\src{Firmware/MotorControl/foc.cpp}{5}；\src{Firmware/MotorControl/foc.cpp}{66}；\src{Firmware/MotorControl/utils.cpp}{1}；\src{Firmware/MotorControl/low_level.cpp}{315}
+
+\section{保护范围与恢复}
+\begin{longtable}{@{}P{.19\linewidth}P{.36\linewidth}P{.37\linewidth}@{}}
+\toprule
+层级 & 条件或观测 & 固件动作和边界 \\
+\midrule
+\endhead
+系统 & 母线电压超阈值；估算总母线电流超正向或回生阈值；制动配置、死区或占空异常 & \code{ODrive::disarm_with_error} 对两电机记录系统故障并撤销驱动和制动电阻。系统清错与重新使能分开记录。 \\
+双轴调度 & TIM8 方向没有交替，ADC 标志不全或控制中断退出时更新数不符 & 板级 ISR 给两电机置对应故障并撤销。永久丢失 ADC2 的第二次转换需要专门测量等待、输出和恢复。 \\
+轴级 & 限位触发、看门狗到期、组件错误与归零异常 & 控制周期汇总到轴错误，按路径撤销该轴驱动，状态机在闭环退出后处理后续状态。watchdog 默认关闭。 \\
+电机级 & DRV8301 未就绪或故障、测流异常、相电流越界、单轴估算母线电流越界 & 错误向轴传播；撤销过程清除 PWM 输出使能，按配置控制机械刹车。有效限流与故障阈值分别记录。 \\
+热保护 & 板载 FET 和外接电机热敏路径，依使能、上下温度限与有效样本而变化 & 在降额区降低可用电流，达到配置上限再加 $5\,^{\circ}\mathrm C$ 时置过温故障。仿真须区分原始电压、滤波温度、降额和停机。 \\
+\bottomrule
+\end{longtable}
+
+母线与制动电阻由两轴共享。\code{update_brake_current()} 汇总已使能电机的估算母线电流；启用制动电阻时用回生超额和可选电压斜坡算占空比，截到 $[0,0.95]$，再计入制动支路电流。缺省禁用制动电阻与电压斜坡。\code{v3.6-56V} 默认欠压阈值 8~V、过压阈值 $1.07\times56=59.92$~V，以实际配置和硬件额定为台架约束；默认正向母线电流上限为无穷，负向阈值为 $-0.01$~A。撤销 PWM 后，机械惯性、反电动势与母线电容仍然决定物理响应。相电流故障在采样回调中按 $\tfrac23(i_a^2+i_b^2+i_c^2)>(I_{\mathrm{eff}}+I_{\mathrm{margin}})^2$ 判定，使用当时保存的有效限流值；按回调顺序，本拍温度降额在后续控制循环更新。\src{Firmware/MotorControl/main.cpp}{236}；\src{Firmware/MotorControl/main.cpp}{300}；\src{Firmware/MotorControl/low_level.cpp}{322}；\src{Firmware/MotorControl/motor.cpp}{266}；\src{Firmware/MotorControl/motor.cpp}{601}；\src{Firmware/MotorControl/thermistor.cpp}{21}；\src{Firmware/MotorControl/odrive_main.h}{80}
+
+\subsection{剩余动作与看门狗时间判定}
+稳定的故障判定需要分开观测故障源、派生错误、输出撤销与状态迁移。相电流缺样可由 \code{current_meas_cb} 当拍停止输出，控制器在检查阶段之后产生的错误可能在本拍经缺少给定而触发、也可能由下一拍轴级检查处理。系统级母线故障传播至两电机与制动支路。对同一次停机应保存首个错误产生的位置和多层错误位，避免仅凭事后读到的轴位判断根因。\src{Firmware/MotorControl/main.cpp}{403}\quad\src{Firmware/MotorControl/main.cpp}{438}\quad\src{Firmware/MotorControl/motor.cpp}{623}\quad\src{Firmware/MotorControl/motor.cpp}{687}
+
+看门狗喂狗把秒数钳到可表示的范围，再乘 8000 并转整数。设初始化为 $N_{\rm wd}$，则连续 $N_{\rm wd}$ 次检查消耗剩余值，之后首次进入检查时若初始值已为 0 就置超时位。以配置 10~ms 为例，代码计算 80 拍，若开始时无额外喂狗，第 81 次检查的零值分支报告超时。主机发送时间、设备接收及服务线程执行可能位于不同控制拍，判据应以设备喂狗所在时间为准。\src{Firmware/MotorControl/axis.hpp}{163}\quad\src{Firmware/MotorControl/axis.cpp}{165}
+
+温度路径以转换值经多级低通后进入降额。启用时电流限值按配置上下温度限间的线性余量缩小，高于上限后限值到零，过温错误门槛再加 5~摄氏度。输入出现 NaN 时，当前实现会清低通状态。热敏断路、短路、GPIO 比例异常和滤波热惯性须分开核对。spinout 检查将估算电气功率扣除 $\tfrac32 R_s(i_d^2+i_q^2)$ 后，与由命令转矩和估计速度得到的机械功率分别低通过滤，再按相反功率阈值判定。\src{Firmware/MotorControl/thermistor.cpp}{21}\quad\src{Firmware/MotorControl/controller.cpp}{422}
+
+\section{通信、参数保存与观测量}
+\begin{itemize}
+  \item USB 自定义接口使用包式 Fibre；CDC 可按配置运行流式 Fibre、ASCII 和/或标准输出。UART 使用 DMA 与服务线程，按配置选 Fibre 或 ASCII；启动逻辑选一个 UART 服务，双 UART A/B 同开会记录配置异常。I2C 保留板级条件初始化和服务入口，本提交的设备端服务函数是空壳，收发实现处于注释中。
+  \item CANSimple 将节点号与低五位命令号组合，支持标准及扩展标识配置。轴命令、设定值、错误查询、心跳和估计遥测由回调实现；心跳默认 100~ms，编码器估计默认 10~ms。\code{do_command()} 在命令分发前喂轴看门狗，因此应实际核对查询帧、接收过滤和只停发运动命令的行为。ASCII 多类轴命令和显式 \code{u} 有各自的喂狗路径。
+  \item 配置按序保存结构体字节，版本值参与 CRC16 初始种子，启动以长度与 CRC 等检查加载结果；v3 Flash 驱动有双扇区及单独提交阶段。任一电机已使能时保存入口直接返回失败。进入保存流程后执行系统重启，即使写入链失败也会走重启语句。擦除接口同样会复位。校验可以发现损坏，提交阶段掉电恢复行为需以实际 Flash 试验判定。
+  \item 可用于验证的信号包括轴请求/当前状态、多层错误位、控制与采样事件计数、定时器任务采样、估计位置/速度、电流给定与测量、母线电压、电流报告和制动饱和状态。诊断采样可能影响时序，应记录探针与固件的构建配置。
+\end{itemize}
+\src{Firmware/communication/communication.cpp}{38}；\src{Firmware/communication/interface_usb.cpp}{148}；\src{Firmware/communication/interface_uart.cpp}{119}；\src{Firmware/communication/can/can_simple.cpp}{44}；\src{Firmware/MotorControl/axis.hpp}{54}；\src{Firmware/MotorControl/main.cpp}{159}；\src{Firmware/MotorControl/nvm_config.hpp}{27}；\src{Firmware/Drivers/STM32/stm32_nvm.c}{325}；\src{Firmware/odrive-interface.yaml}{1}
+
+\subsection{协议入口、单位与输入边界}
+\noindent\begin{tabularx}{\linewidth}{@{}P{.18\linewidth}YY@{}}
+\toprule
+来源 & 从设备输入到控制给定 & 首要观测量 \\
+\midrule
+CANSimple & ID 等于节点号左移 5 位再加命令号。解析节点号及标准/扩展格式后分发。位置、速度、转矩的传输和前馈缩放按命令处理函数与同版本 DBC 核对。 & RX 时间、命令号、轴号、心跳、解码给定和期限。 \\
+ASCII & 按行解析，支持注释和可选 XOR 校验。\code{p/q} 写位置给定，\code{v/c} 写速度/转矩，\code{t} 下发轨迹，\code{r/w} 访问属性。 & 完整行到达、回包、输入更新、喂狗事件。 \\
+USB Fibre & 通过生成端点访问类型和属性，CDC 流与 USB 自定义包分别核对。 & 端点和固件版本、读写结果、重连行为。 \\
+Step/Dir & GPIO 上升沿读方向并累积步数，控制回调按 \code{steps_per_circular_range} 等配置换算。 & 注入脉冲数、方向翻转点、设备累计步数和位置。 \\
+PWM 输入 & 500--2500~$\mu$s 是允许处理的高电平宽度，1000--2000~$\mu$s 为线性映射区，两端限幅，随后按端点范围映射。 & 捕获时间差、映射比例和写入的端点值。 \\
+模拟输入 & 通用 ADC DMA 给出电压，线程按 $V/3.3$ 和端点的 min/max 线性换算。 & ADC 数据的新鲜度、有效端点和值域。 \\
+I2C & 设备端监听启用和包处理仍为注释，HAL 初始化和设备命令可用性应单独记录。 & 源码确认服务缺失，后续若恢复功能再定义传输验收。 \\
+\bottomrule
+\end{tabularx}
+
+\src{Firmware/communication/can/can_simple.hpp}{91}\quad\src{Firmware/communication/can/can_simple.cpp}{274}\quad\src{Firmware/communication/ascii_protocol.cpp}{72}\quad\src{Firmware/MotorControl/controller.cpp}{143}\quad\src{Firmware/MotorControl/pwm_input.cpp}{23}\quad\src{Firmware/MotorControl/low_level.cpp}{385}\quad\src{Firmware/communication/interface_i2c.cpp}{26}
+
+\subsection{NVM 提交窗口}
+STM32F405 配置区以两个 Flash 扇区为交替写入目标。分配表使用 2 位标记 $3$（擦除）、$1$（无效和暂存）、$0$（有效）。准备写入时先在非当前扇区预留并标为无效，其后写入数据和 CRC，再把新块标记有效，提交过程的最后一步使旧块无效或擦除旧扇区。启动时若扇区 1 被判有效优先选它，再从该扇区扫描有效尾块。由此在两个块一度都有效时存在候选选择差异，尤其依赖原区和目标区的切换方向。CRC 和配置应用是上层的第二道校验。掉电验证应覆盖两个写入方向、CRC 写入前后、标记有效前后及旧扇区回收边界。\src{Firmware/Drivers/STM32/stm32_nvm.c}{44}\quad\src{Firmware/Drivers/STM32/stm32_nvm.c}{69}\quad\src{Firmware/Drivers/STM32/stm32_nvm.c}{242}\quad\src{Firmware/Drivers/STM32/stm32_nvm.c}{329}\quad\src{Firmware/Drivers/STM32/stm32_nvm.c}{395}\quad\src{Firmware/MotorControl/nvm_config.hpp}{90}
+
+\section{实际检查与验证缺口}
+\label{sec:baselines}
+\noindent\begin{tabularx}{\linewidth}{@{}P{.23\linewidth}YY@{}}
+\toprule
+检查 & 本次观测 & 证据边界 \\
+\midrule
+主机 doctest & macOS arm64，Apple Clang 17.0.0，doctest 2.3.7。26/26 用例通过，1\,433\,270/1\,433\,270 断言通过。 & 主机测试直接编译 \code{Tests/*.cpp}。其中轨迹、速度限制和步进部分在测试文件中自带实现，需要另接生产翻译单元。 \\
+仓库电机示例 & Python 3.12.2，Agg 后端运行 \code{MotorSim.py}。12\,000 个样本均有限，最后记录时刻约 0.249979~s。独立导入并调用 \code{single_step_rk} 复现 \code{NameError}。 & 固定电压开环轨迹。逆变器为占位函数，步进引用全局 \code{d5065}，采样时间轴在第一次积分后仍记录为 0。 \\
+目标构建与台架 & \code{v3.6-56V}、\code{DEBUG=false}、\code{STRICT=false}。ARM GCC 13.3.1 成功生成 ELF、HEX、BIN；\code{size} 给出 text/data/bss 为 374\,888 / 3\,312 / 143\,624~B。 & ARM GCC 15.3.1 在 \code{fibre-cpp/legacy_protocol.cpp} 第 499 行的 \code{operator<<} 重载解析失败。HIL、带电测试和实时测量未执行。 \\
+\bottomrule
+\end{tabularx}
+
+两次交叉构建均在基线临时检出执行，由 Tup 生成脚本，\code{USE_LTO=false}。13.3.1 链接日志包含新库系统调用桩与 RWX 段警告；结果证明本组配置能构建，不给出其他板版、工具链或实体板的运行结论。\src{Firmware/fibre-cpp/legacy_protocol.cpp}{499}
+
+\noindent\textbf{复现主机测试}（在仓库根目录执行）
+\begin{verbatim}
+cd Firmware
+out=$(mktemp -d)
+g++ -O3 -std=c++17 -I. -IMotorControl -Ifibre-cpp/include \
+    -IDrivers/DRV8301 -Idoctest Tests/*.cpp -o "$out/test_runner"
+"$out/test_runner"
+\end{verbatim}
+\src{Firmware/Tupfile.lua}{459}；\src{Firmware/Tests/test_trap_traj.cpp}{59}；\src{Firmware/Tests/test_runner.cpp}{59}；\src{analysis/Simulation/MotorSim.py}{185}；\src{docs/testing.rst}{11}
+
+
+\subsection{九种 v3.x 目标的构建矩阵}
+在与正文相同的提交上，使用九个独立检出、ARM GNU Toolchain 13.3.Rel1（GCC 13.3.1）、\code{DEBUG=false}、\code{USE_LTO=false}、\code{STRICT=false} 重跑 Tup 生成脚本。下表每组的 \code{text/data/bss} 为 \code{arm-none-eabi-size} 列值，单位 B。另以 \code{STRICT=true} 独立构建 \code{v3.6-56V}，确认编译命令带 \code{-Werror} 且产物生成。严格与普通构建的 BIN SHA-256 相同，前 16 位为 \code{4a599880caf308f3}。链接器仍报告系统调用 stub 与 RWX 段告警。矩阵说明该版本工具链下的编译和链接结果。复核实板配置、高负载定时、通信和功率保护需独立试验。
+
+\noindent\begin{tabularx}{\linewidth}{@{}Yrrrr@{}}
+\toprule
+目标 & text & data & bss & 构建结果 \\
+\midrule
+\code{v3.1}、\code{v3.2} & 375032 & 3312 & 143624 & 2/2 \\
+\code{v3.3}、\code{v3.4-24V}、\code{v3.4-48V} & 374976 & 3312 & 143624 & 3/3 \\
+\code{v3.5-24V}、\code{v3.5-48V}、\code{v3.6-24V}、\code{v3.6-56V} & 374888 & 3312 & 143624 & 4/4 \\
+\bottomrule
+\end{tabularx}
+
+\subsection{源码审查记录}
+\begin{longtable}{@{}P{.12\linewidth}P{.47\linewidth}P{.35\linewidth}@{}}
+\toprule
+记录 & 代码依据与待验证条件 & 配套计划 \\
+\midrule
+\endhead
+R1 & 第二次 ADC 采样有无界忙等待；需区分标志晚到、某 ADC 标志缺失、ADC2 EOC 永久缺失。 & T01--T03，记录 PWM/MOE 和退出时刻。 \\
+R2 & 跨轴镜像读取同拍转矩，更新顺序是先轴 0 再轴 1；检查两种镜像方向和失效数据。 & C07，记录每次端口产生和消费的拍号。 \\
+R3 & 两轴再生、保护与电源受能能力耦合；软件电流估算与真实电源电流可能存在偏差。 & P01--P03，比较模型与实测能量和触发顺序。 \\
+R4 & CANSimple 在命令分发前喂狗，ASCII 按命令选择喂狗。通信存活与给定更新可以不同步。 & I01--I02，分别停止全部流量及只停止给定。 \\
+R5 & \code{Controller::update()} 的功率计算直接解引用速度估计，前面部分分支才检查该值。组合关闭超速及转矩模式速度限制并丢失速度估计，需确认是否可达及行为。 & C06，运行生产代码；记录可选值、错误位及输出。 \\
+R6 & 生成接口、配置结构体与 Flash 提交顺序影响主机兼容性和掉电恢复。 & I03、N01、N02，验证读写边界与重启后证据。 \\
+R7 & TIM13 重载跨越时，任务计时差值可能出现伪大值。 & T04，用硬件独立时间基对齐时序。 \\
+R8 & 仿真若从零角速度直接改用无感估计，会遗漏开环接管、历史电压对齐和失锁。 & C08 与 C09，分阶段验证接管和估计器。 \\
+R9 & I2C 的设备端服务是空壳，板上存在配置和初始化入口。 & I04，记录源码能力边界与板上识别。 \\
+\bottomrule
+\end{longtable}
+\src{Firmware/Board/v3/board.cpp}{548}；\src{Firmware/MotorControl/controller.cpp}{223}；\src{Firmware/MotorControl/controller.cpp}{331}；\src{Firmware/MotorControl/controller.cpp}{422}；\src{Firmware/MotorControl/low_level.cpp}{322}；\src{Firmware/communication/can/can_simple.cpp}{58}；\src{Firmware/MotorControl/nvm_config.hpp}{146}
+
+\end{document}

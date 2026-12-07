@@ -12,8 +12,9 @@
 
 - `hardware/`：整理后的板卡原理图、数据手册、厂商固件和教程索引
 - `ODrive-MKS/`：Makerbase MKS ODrive_S 的独立 Git 仓库，原始厂商资料
-- `analysis/`：中文固件分析、仿真计划及模型脚本
-- `output/pdf/`：上述中文文档的编译 PDF
+- `report/`：中文固件分析与仿真计划（`.tex` 源文件和编译 PDF）
+- `analysis/`：上游模型/分析脚本（不包含报告源文件）
+- `output/`：本地测试日志、配置备份和工作文件
 
 目标硬件如下。
 

@@ -1,0 +1,322 @@
+% !TeX program = xelatex
+\documentclass[UTF8,a4paper,11pt,fontset=fandol]{ctexart}
+\usepackage[top=20mm,bottom=20mm,hmargin=23mm]{geometry}
+\usepackage{amsmath,amssymb,booktabs,tabularx,longtable,array}
+\usepackage{xcolor}
+\usepackage{hyperref}
+\usepackage{graphicx}
+\graphicspath{{figures/}}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta}
+\usepackage[font=small,labelfont=bf]{caption}
+\definecolor{navy}{HTML}{173653}
+\hypersetup{unicode,colorlinks,linkcolor=navy,urlcolor=navy,pdftitle={ODrive v3.x 固件仿真与验证计划}}
+\ctexset{section/format=\Large\bfseries\color{navy},subsection/format=\large\bfseries\color{navy}}
+\newcommand{\code}[1]{\nolinkurl{#1}}
+\newcommand{\src}[2]{\href{https://github.com/odriverobotics/ODrive/blob/3a2e4dd1bfbda9e4c534d5c7d8428a99c361e783/#1\#L#2}{\nolinkurl{#1}（#2 行）}}
+\newcommand{\testid}[1]{\textbf{\texttt{#1}}}
+\newcolumntype{Y}{>{\raggedright\arraybackslash}X}
+\newcolumntype{P}[1]{>{\raggedright\arraybackslash}p{#1}}
+\setlength{\emergencystretch}{3em}
+\setlength{\parskip}{0.33em}
+\raggedbottom
+\title{\bfseries ODrive v3.x 固件仿真与验证计划\\[3pt]\large 从数值模型到双轴硬件闭环}
+\author{}
+\date{2026 年 12 月 3 日}
+\begin{document}
+\maketitle
+
+\noindent\textbf{基线}\quad \code{3a2e4dd1bfbda9e4c534d5c7d8428a99c361e783}\\
+\textbf{首轮配置}\quad \code{v3.6-56V}，高电流 PMSM 控制路径，增量编码器，双轴共享母线
+
+\begin{abstract}
+首轮验证从单轴 PMSM 平均逆变器模型开始，随后接入生产 C++ 控制代码、扩展双轴事件调度和保护注入，再用真板验证时序及实际输出。每个用例定义激励、测量量和判据。模型收敛、固件逻辑一致性、目标 MCU 时序和功率台架结果各有检验条件。本文给出执行计划，实测状态见第~\ref{sec:start} 节。
+\end{abstract}
+
+\tableofcontents
+
+\section{起点、目标与交付}
+\label{sec:start}
+基线仓库已有 \code{Firmware/Tests} 及 \code{tools/odrive/tests}。本次在 macOS arm64 的 Apple Clang 17.0.0 上复跑主机 doctest，26/26 用例、1\,433\,270/1\,433\,270 断言通过。\code{MotorSim.py} 独立示例生成 12\,000 个有限样本；导入后实例步进会因引用全局 \code{d5065} 报 \code{NameError}。示例的逆变器和固件接口需补齐，\code{TranslationalMass.py} 可供机械模型取材，皮带轮力换算需按 $F=\tau/r$ 独立复核。使用 ARM GCC 13.3.1 完成九种 v3.x 构建目标的释放版交叉构建，\code{v3.6-56V} 另外通过一次 \code{STRICT=true} 构建。ARM GCC 15.3.1 的参考目标基线在 Fibre 运算符重载处失败。 目前无实体板号、配置快照、电机标定数据或台架波形。\src{Firmware/Tupfile.lua}{459}；\src{analysis/Simulation/MotorSim.py}{111}；\src{analysis/Simulation/MotorSim.py}{139}；\src{analysis/Simulation/TranslationalMass.py}{25}
+
+首轮任务覆盖给定、外环、FOC、编码器、状态机、保护、通信及 NVM。增量编码器和有感 PMSM 完成后，再覆盖霍尔、Sin/Cos、SPI 绝对编码器、无感启动、Gimbal 和 ACIM。对其他 v3.x 板版先覆盖编译、ADC 分压、分流与板级引脚差异，再按可获得的样机重跑板级用例。最终证据包至少包含源码提交和补丁哈希、可重复执行入口、参数清单、矩阵通过状态、原始数值日志、对齐波形、失败重放包和台架配置记录。模拟环境与实体设备各自记录覆盖到的路径。\src{Firmware/Tupfile.lua}{314}；\src{Firmware/Board/v3/Inc/board.h}{23}；\src{docs/testing.rst}{11}
+
+\section{执行层级、接入方式与资源}
+按照图~\ref{fig:workflow} 逐步引入生产代码、目标硬件和实物负载。
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[x=1cm,y=1cm,font=\small,
+  stage/.style={draw=navy!60,fill=navy!6,text=navy,rounded corners=2pt,
+   text width=2.58cm,minimum height=1.42cm,align=center,inner sep=3pt},
+  flow/.style={draw=navy!75,line width=.65pt,-{Latex[length=2mm]}}]
+  \node[stage] (build) at (1.46,0) {\textbf{主机基线}\\工具链与版本\\固件产物、测试日志};
+  \node[stage] (mil) at (4.66,0) {\textbf{MIL}\\双轴模型\\解析解、守恒与收敛};
+  \node[stage] (sil) at (7.86,0) {\textbf{SIL}\\生产 C++\\事件与故障重放};
+  \node[stage] (hil) at (11.06,0) {\textbf{板级/HIL}\\目标 MCU\\ADC、PWM 和中断};
+  \node[stage] (rig) at (14.26,0) {\textbf{动力台架}\\电流与运动实测\\双轴负载、回生};
+  \draw[flow] (build) -- (mil);
+  \draw[flow] (mil) -- (sil);
+  \draw[flow] (sil) -- (hil);
+  \draw[flow] (hil) -- (rig);
+  \draw[flow,densely dashed] (rig.south) -- ++(0,-.60)
+    -| node[pos=.25,below,text=navy] {实测参数与波形回填，重跑代表场景} (mil.south);
+\end{tikzpicture}
+\caption{分层仿真与验证的证据路径。每一层保留配置、运行日志及失败重放数据。}
+\label{fig:workflow}
+\end{figure}
+\noindent\begin{tabularx}{\linewidth}{@{}P{.16\linewidth}YY@{}}
+\toprule
+层级 & 执行内容 & 可获得的结论 \\
+\midrule
+主机基线 & 可重放的 Tup 目标构建、仓库 doctest、锁定 Python 科学计算依赖。 & 可编译性、现有测试行为与工具链基线。 \\
+MIL（模型在环） & NumPy/SciPy 双轴 plant；独立控制参考实现；平均逆变器，另取高保真开关个例。 & 单位、符号、守恒、积分收敛和控制设计预测。 \\
+SIL（软件在环） & 主机编译生产 C++ 模块；以公共仿真时钟回放 ADC、角度、命令及故障事件。 & 本提交在给定输入和适配层模型下的离散控制行为。 \\
+板级时序与 HIL & STM32 运行同源固件，信号模拟器输出编码器/GPIO 等外设激励；完整 HIL 需独立实时设备形成闭环。 & 捕捉真实 ISR、DMA、通信竞争、寄存器行为和信号延迟。 \\
+低能量动力台架 & 可控电源、合规制动支路、带编码器电机、负载、防护与独立断能设施。 & 真实电流、回生、保护及电机停止过程。 \\
+\bottomrule
+\end{tabularx}
+
+\paragraph{SIL 的接入顺序}
+先将生产 \code{trapTraj.cpp} 与 SVM/角度函数接到主机，保留与现有 doctest 的结果比较。再编译 \code{foc.cpp}、\code{controller.cpp} 及其真实接口定义，扩展到电机与估计器；状态机、驱动和 NVM 按用例接入。用生成的 \code{autogen/interfaces.hpp} 保持枚举及接口一致。主机边界提供板常量、HAL/寄存器视图、临界区、RTOS 信号、采样回调及 NVM 后端。每个适配点记录调用、参数、返回值、模拟误差与未覆盖行为。保留缺值、陈旧数据、轴循环顺序、float 和 \code{uint32_t} 时间戳回卷语义。凡采用独立数学实现计算的参考结果，应标记为 MIL；以生产文件编译并执行的运行记录标记为 SIL。\src{Firmware/MotorControl/foc.cpp}{55}；\src{Firmware/MotorControl/component.hpp}{26}；\src{Firmware/Tupfile.lua}{423}
+
+\paragraph{目标与工装}
+优先在锁定工具链的 Linux 构建环境复现 CI 的 \code{tup generate}，记录 ARM GCC、Tup、Python 依赖和构建选项。HIL 优先复用仓库台架的 Teensy 编码器/IO 模拟、USB、SocketCAN 和测试 rig 描述。该工装需要额外的实时 plant 和确认过的模拟电流/母线采样接口，才能进行完整的电气 HIL。在实际 PWM 驱动前，可先采用隔离的逻辑级测量或禁能工装。评估 MCU 仿真器时，逐项验证 TIM1/TIM8 中心对齐、重复计数/预装载、ADC 双触发、NVIC 软件触发、SPI/DMA 与 Flash 行为。只支持部分外设时，可使用相应的 CPU/启动验证结果，真实微秒级时序由板上探针测量。\src{.github/workflows/firmware.yaml}{105}；\src{docs/testing.rst}{35}；\src{Firmware/Board/v3/board.cpp}{380}
+
+\subsection{台架设备与回路边界}
+\begin{figure}[!htbp]
+\centering
+\includegraphics[width=.76\linewidth]{odrive_dual_axis_test_bench.png}
+\caption{ImageGen 生成的双轴验证台概念图。图中为共用供电、双轴控制板、两台配编码器的电机、制动电阻及示波器。图示元件位置和连接仅表达系统组成，实际针脚、隔离和断能回路以实物版本与现场布线图为准。}
+\label{fig:bench}
+% ImageGen built-in prompt, used verbatim:
+% Scientific educational technical illustration for a Chinese engineering report, landscape 3:2, pure white background, crisp semi-realistic isometric industrial design rendering with navy, teal and neutral gray. Show one conceptual dual-axis motor controller verification bench on a light gray work surface. At the center a single generic green dual-axis controller PCB, entirely unlabeled, with one common DC supply feeding it from the rear. Two clearly separate compact brushless motors, each with an encoder module on the rear of its shaft, sit side by side in the foreground. Give each motor its own tidy clearly distinct cable bundle back to the same controller, with one bundle teal and the other navy. To the right a single finned aluminum braking resistor, clearly distinct from both motors and the bench power supply. On the left one oscilloscope with a generic abstract display and measuring probe. Components are spatially separated and easy to distinguish, clean professional textbook styling, camera high three-quarter view, substantial white margins around all objects. The drawing is a concept view, not a schematic or photograph of any specific commercial product. No lettering whatsoever, no legends, no logos, no numbers, no electrical symbols, no exposed mains wiring, no people, no decorative background.
+\end{figure}
+图~\ref{fig:bench} 给出动力台架的主要设备。使用逻辑级硬件在环时，用实时 plant 或信号发生器代替部分传感器，分别确认编码器脉冲、相电流反馈和母线测量的电平及接地边界。低能量单轴台架用于初步对齐符号、相序和方向，再将第二轴与母线制动支路加入。仪器最少需提供同步触发、三路关键量的带宽和原始波形导出。台架登记表需含电源工作象限、制动器件型号、探头固定方式、量程、隔离方式、紧急停止动作和现场测得的实际关断延迟。
+
+\section{模型与接口合同}
+图~\ref{fig:plant} 定义模型与固件之间的信号接口。
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[x=1cm,y=1cm,font=\small,
+  block/.style={draw=navy!60,fill=navy!6,text=navy,rounded corners=2pt,
+    text width=3.23cm,minimum height=1.00cm,align=center,inner sep=3pt},
+  line/.style={draw=navy!75,line width=.65pt,-{Latex[length=2mm]}},
+  measure/.style={fill=white,text=navy,inner sep=2pt,font=\footnotesize}]
+  \node[block] (firm) at (1.73,0.15) {\textbf{固件控制回调}\\轴 0 与轴 1};
+  \node[block] (inv0) at (6.60,1.00) {\textbf{逆变器与电机 0}\\负载 $\tau_{L0}$};
+  \node[block] (inv1) at (6.60,-0.70) {\textbf{逆变器与电机 1}\\负载 $\tau_{L1}$};
+  \node[block] (bus) at (12.95,0) {\textbf{公共直流母线}\\电源、$C_{\rm dc}$、制动};
+  \node[block] (sense) at (6.60,-2.42) {\textbf{测量与故障注入}\\ADC 与编码器};
+  \draw[line] (firm.east) -- ++(.65,0) |- node[pos=.80,above,measure] {PWM 0} (inv0.west);
+  \draw[line] (firm.east) -- ++(.65,0) |- node[pos=.80,below,measure] {PWM 1} (inv1.west);
+  \draw[line] (inv0.east) -- ++(1.4,0) -| (bus.north);
+  \draw[line] (inv1.east) -- ++(1.4,0) -| (bus.south);
+  \node[measure,anchor=west] at (9.05,1.00) {$I_0$};
+  \node[measure,anchor=west] at (9.05,-0.70) {$I_1$};
+  \draw[line] (bus.west) -- node[measure] {$V_{\rm dc}$} (9.3,0);
+  \draw[navy!75,line width=.65pt] (9.3,.34) -- (9.3,-.34);
+  \draw[line] (9.3,.34) -- (inv0.south east);
+  \draw[line] (9.3,-.34) -- (inv1.north east);
+  \draw[line] (inv1.south) -- (sense.north);
+  \draw[line,densely dashed] (inv0.south west) -- ++(-.30,0) |- (sense.west);
+  \draw[line] (sense.west) -| node[measure,pos=.33,above] {封装的测量与时间戳} (firm.south);
+\end{tikzpicture}
+\caption{双轴仿真的闭环接口。两个逆变器共享母线电压，母线模型叠加两个方向可变的支路电流。传感器适配在事件边界向固件回送测量。}
+\label{fig:plant}
+\end{figure}
+\subsection{电机、电源及负载}
+首轮用幅值不变 Clarke/Park 和峰值相电流约定。定义 $\omega_e=p\omega_m$，固件位置和速度接口为 $x=\theta_m/(2\pi)$、$v=\omega_m/(2\pi)$。以相参数和机械单位建立 PMSM 模型，符号通过正负电压小信号和拖动回生交叉核对。
+\begin{align*}
+ L_d\dot i_d&=v_d-R_s i_d+\omega_e L_q i_q,\\
+ L_q\dot i_q&=v_q-R_s i_q-\omega_e(L_d i_d+\lambda_m),\\
+ \tau_e&=\tfrac32p\left[\lambda_m i_q+(L_d-L_q)i_di_q\right],\\
+ J\dot\omega_m&=\tau_e-B\omega_m-\tau_f-\tau_L,\qquad
+ \dot\theta_m=\omega_m .
+\end{align*}
+从理想平均逆变器开始，按轴输出事件零阶保持电压或占空比。当由三相占空比重建电压时消除公共模式，校对 \code{SVM} 到板级 PWM 极性的关系。二级模型加入开关事件、死区、ADC 观测窗、驱动延迟与限幅。母线按电流守恒并共享两轴，
+\[
+ C_{\mathrm{dc}}\dot V_{\mathrm{dc}}
+ = I_{\mathrm{src}}-I_{0}-I_{1}-d_bV_{\mathrm{dc}}/R_b-I_{\mathrm{leak}}.
+\]
+$I_0,I_1$ 正值表示驱动从母线取能，负值为回生。电源模型需有可反灌与不可反灌两种配置，必要时加入串联阻抗和电流限制。日志同时记录模型真实 $I_0,I_1$ 及固件估算值。两轴可先用独立惯量，第二组用已知刚度、阻尼或负载电机模型施加耦合。名义试验可取 $L_d=L_q$，凸极影响作为单独扫描。\src{analysis/Simulation/MotorSim.py}{164}；\src{Firmware/MotorControl/foc.cpp}{162}；\src{Firmware/MotorControl/low_level.cpp}{322}
+
+\subsection{参数来源与单位}
+\noindent\begin{tabularx}{\linewidth}{@{}P{.26\linewidth}YY@{}}
+\toprule
+参数 & 首轮来源 & 进入台架前的确认 \\
+\midrule
+$R_s,L_d,L_q,p,\lambda_m,K_t$ & 示例 D5065 的 $R_s=0.039\,\Omega$、$L_d=L_q=15.7\,\mu\mathrm H$、$p=7$、$K_V=270$ 用作合成算例。 & 实测相参数、极对数和反电动势/转矩常数，区分相量及线量、峰值与有效值。 \\
+$J,B,\tau_f$、负载曲线 & 先用示例 $J=10^{-4}\,\mathrm{kg\,m^2}$，比对空载解析行为，再加合成负载。 & 用可控负载或滑行数据辨识，保留基线轨迹用于验证。 \\
+板版、PWM、ADC、分流 & 源码常量及实际配置快照；ADC 量化、零偏、噪声、越界和采样相位作为参数记录。 & 确认实板型号、栅极极性、死区、测量比例、通断外设边界与 ADC 饱和范围。 \\
+编码器与 IO & CPR、方向、零偏、量化、边沿/事务延迟；注入断续、回卷与索引事件。 & 实测编码器类型、供电、接线、码盘波形和机械安装。 \\
+电源和制动 & $C_{\mathrm{dc}}$、电源内阻与受能能力、制动 $R_b$、负载占空、采样比例。 & 记录电容、供电额定、制动电阻实测阻值和热容量，固定物理测试边界。 \\
+\bottomrule
+\end{tabularx}
+
+\subsection{调度、求解器和观测接口}
+事件时钟用 168~MHz 的整数 tick；PWM 载波周期约 $41.667\,\mu\mathrm s$，TIM8 更新周期 $62.5\,\mu\mathrm s$，控制拍 $125\,\mu\mathrm s$，两轴电流样本时间差 1622 tick。设控制时间戳为 $t$，事件模型明确列出真实测流、编码器捕获、端口轮换、控制更新、零偏测流、暂写 50\%、比较寄存器预装载和实际生效点。调用 \code{pwm_update_cb()} 时保留 $t+3D$ 及 M0 偏置时间戳，$D=10500$ tick；电压实际生效时刻从寄存器模型或实测回填。每个回调单独引入执行延迟和抢占事件，禁止未来样本提前参与本拍控制。\src{Firmware/Board/v3/Inc/board.h}{70}；\src{Firmware/Board/v3/board.cpp}{474}
+
+平均模型每段从 $T_s/20=6.25\,\mu\mathrm s$ 起步，在 ADC/PWM/命令边界切段，再将上限减半、复核收敛。更快的开关和死区过程采用事件对齐或按最短相关时间常数选步长。MIL 参考用 float64，SIL 与目标保留 float32。无噪声确定性浮点比较先采用 $|a-b|\le10^{-5}+10^{-4}\max(|a|,|b|)$，对各信号按量纲归一化后比较；阈值附近用离开边界的成对样本，整数状态、错误位、分支和事件序列要求精确匹配。板级电压、电流和时延允许差值由探头、传感器、量化和同步误差预算导出。
+
+\subsection{测量链与扰动模型}
+\noindent\begin{tabularx}{\linewidth}{@{}P{.20\linewidth}YY@{}}
+\toprule
+输入 & 数值实现 & 标定或交叉检查 \\
+\midrule
+电流三相 & plant 生成三相真值，采 B/C 相，叠加增益误差、零偏、量化、采样时差和饱和后重建 A。 & 从已知输入反算 ADC 码宽；分别核对普通转换、注入转换和零偏采样窗口。 \\
+编码器 & 使用真实角度到整数刻度与边沿事件的转换，再生成索引、Hall、Sin/Cos 或 SPI 数据。 & 用静止、正转、反转、跨回卷和停在边沿之间五个场景校对计数。绝对编码器按设备模式检验数据位和有效性判断。 \\
+开关和热链 & 加入开关延迟和死区，构建热敏换算与 RC 热过程，保存传感器输出与真实状态。 & 稳定温差、热斜坡和热敏断路/短路分别做标定。制动支路使用实测电阻值和占空变化进行能量估计。 \\
+命令和故障 & 事件包含接收 tick、轴号、源、命令/故障值、持续时间与是否喂狗。 & 同一个种子生成相同队列。为异常注入同时保留无故障参照和首次分叉。 \\
+\bottomrule
+\end{tabularx}
+
+
+以环境温度 $T_a$ 和恒定损耗的初值试验校对一阶热支路
+$C_{\mathrm{th}}\dot T=P_{\mathrm{loss}}-(T-T_a)/R_{\mathrm{th}}$。
+执行环境温度和负载热阶跃，分别保存热时间常数 $R_{\mathrm{th}}C_{\mathrm{th}}$、热敏原始电压和固件过滤后的状态。测试 MOSFET 与电机热保护时使用各自传感器阈值。制动热量关联工况持续时间和实际热容量，避免以短窗的母线电压合格代替热工况核验。
+
+\subsection{离散事件执行与样本对齐}
+以事件 tick 为真值时间轴，先将 plant 积分到该 tick，然后处理传感采集、定时器事件与回调，再应用两轴实际生效的占空比。每个事件明示优先级及事件序号，轴与中断同一时刻发生时采用源码调度顺序。对电流采样事件保存原始 ADC、设备重建电流、plant 在同一时间的真实电流三组量。测量链关闭时，这些量在量化及浮点误差预算内一致。延迟试验应改变队列中的提交时间，记录读到旧值、缺值还是新值。
+
+与目标板对比时，至少同步触发 TIM8 采样、控制中断起止、CCR 写入、MOE 转换和一相 PWM。X 轴由独立测量时基给出，板上 tick 以首个共同触发事件匹配再展开回卷。若运行中时标漂移，用一组远隔的共同触发点估计时钟比例，并报告校正前后差值。加探针导致的额外开销用空路径测量，再用同一固件分别采集有探针与无探针的事件计数。\src{Firmware/Board/v3/board.cpp}{477}\quad\src{Firmware/MotorControl/task_timer.hpp}{12}
+
+\subsection{样例与指标的计算约定}
+合成 RL 测试取 $R=39~\mathrm{m}\Omega$、$L=15.7~\mu\mathrm H$、$V=39~\mathrm{mV}$、初始电流零。解析稳态为 1~A，时间常数约 $402.56\,\mu\mathrm{s}$，约为 3.22 个控制拍。对这个输入在 $t=0$、$T_s$、$L/R$、$5L/R$ 和 10~ms 取样，可分别检查初始值、首拍、63.2\% 上升点、99.3\% 上升点与稳态。此处的信号幅值用于纯模型求解，端到端 ADC 测量再叠加板级量化、传感器增益和弱电流偏差。\src{analysis/Simulation/MotorSim.py}{85}
+
+设阶跃幅度为 $A=|r_{\rm end}-r_{\rm start}|$，测量向阶跃方向归一化。超调按超过终值的正向峰值除以 $A$，稳态误差用末尾窗口平均值与终值的差计算。调节时间取首次进入指定误差带并持续满规定窗口的时刻，试验结束仍未满足应记录超时。输入为零幅阶跃或换向过零时，改用已冻结的绝对误差界。能量残差统一定义为外部输入减负载、铜耗、机械损耗、制动功率与系统储能变化。测试记录必须表明逆变器或电源损耗是否已在模型内记账。
+
+\subsection{台架参数识别与不确定度账本}
+先完成极对数、方向、CPR 与三个 ADC 缩放的互检，再采集静止辨识和低速无负载轨迹。参数表分别保存原始测量、拟合目标、置信或重复性范围，以及用于拟合和用于独立复核的样本段。对带刹车或耦合负载的工况，额外记录转动惯量、联轴器刚度与阻尼、电源可反灌电流、实际制动电压限值。若多组参数都能拟合同一工况，通过改变负载或转速增加可辨识性，再冻结代表组合。
+
+时序测量误差拆分为采样时间分辨率、探针触发偏置、跨设备时钟对齐和扰动引入开销。若预算为各项绝对上界之和 $U_t$，报告截止余量的保守下界 $\hat m-U_t$。电流与电压对比按同一测量域计算，分别记录增益误差、偏置、ADC 最小码距和外部仪表误差。临界阈值试验的两侧输入应使扣除测量误差预算后仍能落在预期分支内。
+
+\section{试验用例和通过条件}
+下列编号是后续执行标识。控制指标是首轮合成低速、非饱和算例的筛选值，校准实机参数后须重新冻结。故障用例保存注入前的配置、轴状态和错误位，并报告第一次检测、撤销输出及回到 IDLE 的时刻。
+
+\begin{longtable}{@{}P{.10\linewidth}P{.31\linewidth}P{.51\linewidth}@{}}
+\toprule
+编号 & 激励与层级 & 观测与通过条件 \\
+\midrule
+\endhead
+\testid{M01} & 锁转无负载时施加 $\pm v_q$ 或 $\pm v_d$，MIL & 对照解析 RL 阶跃 $i(t)=V/R+[i(0)-V/R]e^{-Rt/L}$，全程最大误差 $\le0.5\%$ 的 $|V/R|$。检查电流、转矩方向及零给定对称性。 \\
+\testid{M02} & 初始转速、拖动回生和两轴共母线，MIL & 核对功率符号、母线升降方向；统一边界后累计能量残差小于测试窗内电源、负载、制动各自绝对积分能量之和的 1\%。步长减半后峰值电流和母线峰值变化各小于 1\%。 \\
+\testid{M03} & 开关模型运行低/高调制、死区与 PWM 停止的代表点，MIL/HIL & 比较平均与开关模型的周平均电压、可观测采样窗和纹波。记录偏差并单独冻结比较预算。 \\
+\testid{M04} & 热模型注入阶跃损耗、冷却切换与恒温，MIL & 与一阶热模型解析解比对阶跃温升和冷却时间常数，再将温度变成模拟热敏电压。单独保存物理温度与固件滤波温度。 \\
+\testid{C01} & 有效、相反相序、近满量程 ADC 与跨角回卷，SIL & 检查 $i_a+i_b+i_c$、Clarke/Park 与逆变换、SVM 扇区对称性、三路占空比；非法输入时核对错误位及 PWM 许可。 \\
+\testid{C02} & $i_q$ 正负小阶跃，$i_d^*=0$，继之执行饱和与脱离饱和，MIL/SIL/HIL & 低速有感无饱和算例稳态误差 $\le2\%$、超调 $\le10\%$；进入 $\pm5\%$ 带并保持至少十拍，初判 $t_s\le\max(4T_s,5/\omega_b)$。饱和时核对向量上限、积分 $0.99$ 衰减及解除后的响应。 \\
+\testid{C03} & 速度正反向阶跃和斜坡、负载阶跃、转矩模式速度限幅，MIL/SIL/台架 & 非饱和固定负载下稳态速度误差 $\le2\%$、超调 $\le15\%$，以给定变化幅度计算；转矩、电流和限幅遵循配置。扰动峰值与恢复时间按负载工况记录。 \\
+\testid{C04} & 直通、二阶位置滤波、梯形/三角轨迹、途中重规划、圆周跨界，MIL/SIL & 对正反向初速度、超初速和制动距离不足逐一对照生产轨迹。阶段边界位置与速度连续，终点误差 $\le\max(2/\mathrm{CPR},0.002)\,\mathrm{turn}$，在带内保持 50~ms。瞬态饱和单列并核对输出限制。 \\
+\testid{C05} & 轴状态、R/L 校准、索引、霍尔极性/相位、编码器偏移、归零和校准中止，SIL/HIL/台架 & 核对准入、有效相位、失败回 IDLE、限位触发和撤销顺序。合成无噪声且电压不饱和时 R/L 辨识相对误差初定 $\le10\%$。 \\
+\testid{C06} & 编码器丢更新、错向、CPR 错配、SPI 帧质量下降、Hall 非法态及速度估计缺值，SIL/HIL & 逐项对照模式对应的估计有效性、拒绝或错误位。针对关闭两种速度检查的转矩模式，明确速度为空时功率估计可达性、输出许可和宿主检查器诊断。 \\
+\testid{C07} & 轴 0 镜像轴 1、反向镜像、跨轴负载编码器、错误恢复，SIL/HIL & 记录供给/读取拍号、失效和转矩比。观察两向差异；出现失效时必须可重放并判断与配置需求是否相容。 \\
+\testid{C08} & 无感开环接管、扰动失锁；Gimbal 电压模式；ACIM 励磁和滑差，分模式 MIL/SIL/台架 & 无感核对接管速度/相角与失锁动作；Gimbal 验证电压语义；ACIM 建立独立感应机模型并与磁链/滑差估计对齐。参数和通过界限以各模式具备的实测工况冻结。 \\
+\testid{C09} & 记录无感接管、历史电压缺拍以及 PLL 边界，SIL/HIL & 回放同一测流轨迹验证历史电压拍号。检查 $T_sK_p<1$ 边界前后的有效性，报告无感相角误差、失锁率及接管瞬态。 \\
+\testid{C10} & ADC 零偏、量程和两轴编码器输入边界，SIL/HIL & 验证四种增益换算及所选板版分流。覆盖偏置有效时间、单次样本缺失后的清零和恢复、读数超过 ADC 边界。与已提供的 GPIO/编码外设事件一一比对。 \\
+\testid{T01} & 双轴正常 PWM/ADC、时间戳回卷、编码器+通信高负载，SIL/HIL & 对拍号、真实/零偏样本、两轴补偿、实际 PWM 生效和任务耗时做事件对齐。板上压力运行初定 $10^7$ 控制拍内无 deadline/timer 丢拍。记录最大值与 p99.9，用最近生效边沿减写寄存器时刻作为余量；初定在测量误差以上且保留该可用窗口的 20\%。 \\
+\testid{T02} & 去掉一次更新、延迟控制中断、缺首批 ADC 标志、缺第二批非 ADC2 标志，SIL/HIL & 分场景验证 \code{ERROR_TIMER_UPDATE_MISSED}、\code{ERROR_CONTROL_DEADLINE_MISSED}、\code{ERROR_BAD_TIMING} 的可达条件与双轴撤销，记录最早检测和谁先置错。 \\
+\testid{T03} & ADC2 第二次 \code{EOC} 永不到，SIL/禁能真板 & 由仿真外部超时捕获等待滞留，记录定时器继续工作、占空比和中断恢复。真板用独立时基及输出隔离，查清 MOE/栅极终态。未有有界退出或独立断能证据时，标记为未通过该故障场景。 \\
+\testid{T04} & TIM13 区间跨重载，采样探针启停及双轴高负载，SIL/HIL & 对比内部任务计时与独立时基，识别极大值的跨周期来源。报告 p50/p99/p99.9/最大时延和已扣测量不确定度的最小截止余量。 \\
+\testid{P01} & 欠压/过压、正向过流、向电源回生以及电源受能能力变化，SIL/HIL/台架 & 在阈值下方、边界和上方检查首触发拍和错误位；系统故障验证双轴及电阻路径撤销。实体台架在额定内验证，超额故障用注入信号模拟。 \\
+\testid{P02} & 两轴同时急减速、一轴回生另一轴耗能，制动斜坡关闭/开启，MIL/SIL/台架 & 记录 $V_{\rm dc}$ 峰值、母线/支路电流和 $\int V^2 d_b/R_b\,\mathrm dt$；核对 95\% 占空上限和饱和报告。带电组的母线和制动热量均需低于设备限值。 \\
+\testid{P03} & 过流、驱动故障、热敏开短路、限位、spinout 和清错，SIL/HIL & 对照局部与系统错误传播；测量 PWM/MOE、故障后恢复和重新请求闭环条件。硬件切断延迟另记录。 \\
+\testid{P04} & PWM 撤销后负载惯性、抱闸路径、热敏开短路，HIL/台架 & 记录错误、MOE、门驱、停转和抱闸的时差。过温与降额分别判断，出现热敏输入故障时报告 IIR 状态和实际输出。 \\
+\testid{I01} & CANSimple/ASCII 给定、查询和混合负载，HIL & 核对标准/扩展 ID、轴选择、心跳/反馈、单位和设定值；丢帧或故障后的状态可重放。 \\
+\testid{I02} & 看门狗开启，分别停全流量、只停给定、持续送查询，SIL/HIL & 按实际喂狗时刻计数，验证计数为零后的超时分支、撤销动作和状态回归；区别各传输与命令的喂狗语义。 \\
+\testid{I03} & USB Fibre/CDC、UART、Step/Dir、PWM/模拟映射，HIL & 对各已实现接口验证写入、回读、超界输入处理和重连；统计步数、方向、回卷与端点实际值。 \\
+\testid{I04} & I2C 条件初始化与能力审查，源码/禁能板 & 核查设备端服务空壳、监听调用和注释中的接收路径。当前提交标记 I2C 传输为未实现，板上如作探测只记录配置与响应现象。 \\
+\testid{N01} & 保存重启、Flash 模型注入 CRC 损坏、提交前/中断电及使能时保存，SIL/HIL & 校验写前/写后快照。使能时拒绝保存，提交前旧记录可读；提交边界记录实际保存策略、旧/新或默认配置回退。测试使用独立保存的台架配置与专用样机。 \\
+\testid{N02} & Flash 双扇区切换、CRC 边界与旧块回收掉电，SIL/专用样机 & 两个切换方向分别注入掉电。保留两块标记状态、启动实际选区、CRC 结果、最终装载配置和错误。对预期恢复顺序保留逐阶段执行证据。 \\
+\testid{V01} & 板版矩阵和增量测量，目标构建/HIL & 对每个板版记录固件哈希、电压分压、分流、制动默认值和不同引脚。编译成功按产物核对，实测覆盖按具备的板版单独标记。 \\
+\bottomrule
+\end{longtable}
+\src{Firmware/MotorControl/foc.cpp}{66}；\src{Firmware/MotorControl/axis.cpp}{145}；\src{Firmware/Board/v3/board.cpp}{477}；\src{Firmware/MotorControl/main.cpp}{300}；\src{Firmware/communication/can/can_simple.cpp}{58}；\src{Firmware/Drivers/STM32/stm32_nvm.c}{329}
+
+\subsection{参数扫描与复验规则}
+控制试验在标称、轻载、较大惯量、较低母线、有偏量化及接近限流时各重复。MIL 起步可对 $R,L$ 扫描 $\pm20\%$、$J$ 扫描标称的 0.5--2 倍、电源电压扫描标称的 $\pm10\%$，叠加 0--2 拍测量延迟和分层噪声。筛选范围用于合成试验，制造公差和台架范围另由实测参数确定。先做单因素，再做负载、限流、测量延迟等关键组合；随机回归记录种子和全部失败参数，固定重采样与阈值比较规则。开环、闭环、失效或故障窗都要留存数据。对查不到传感器或不支持的板版标记\textbf{未执行}，对异常进入保存记录的用例保留首个反例。
+
+\subsection{四组可直接定义的回归场景}
+\noindent\begin{tabularx}{\linewidth}{@{}P{.20\linewidth}YY@{}}
+\toprule
+场景 & 初始状态和事件 & 结果及首要数据 \\
+\midrule
+电流饱和与退出 & 一轴有感闭环，先保持零给定至传感器有效，再阶跃到经 MIL 确认会饱和的给定。维持固定拍数后回落到正常小信号区。 & 同时比较给定、瞬时 $i_d/i_q$、报告电流、PI 积分和调制比。饱和前后用相同种子分别做正反向。 \\
+ADC 零偏丢样 & 正常真实测量开始前录下零偏是否有效，分别删去零偏样本一次、连续 $n$ 拍与删除第二次 EOC 事件。 & 区分零偏清零、首次 ADC 失败、第二批缺标志及 ISR 停滞。保留注入 tick、退出事件与最后一次合法 PWM。 \\
+控制命令停更 & 在闭环测试中设置 $N_{\rm wd}$，注入已喂狗时刻。随后按同一时序跑静默、查询保活、命令更新三组。 & 以实际设备喂狗事件为基准，对照第一个零计数检查拍与轴错误。原始报文保存发送和接收时间。 \\
+双轴共享回生 & 两轴均处于已知负载和起始速度。给轴 0、轴 1 同时制动，与轴 0 制动且轴 1 耗能对照。 & 比较共享母线峰值、制动能量、限幅和故障传播。分别配置可反灌与不可反灌电源模型。 \\
+\bottomrule
+\end{tabularx}
+
+\section{实施顺序、台架边界和验收}
+\noindent\begin{tabularx}{\linewidth}{@{}P{.14\linewidth}YY@{}}
+\toprule
+阶段 & 任务与进入下一阶段的依据 & 预计工程日 \\
+\midrule
+M0 & 复现构建，锁定参数记录格式与主机测试。取得生成接口、目标产物或可复查的失败日志。 & 1--2 \\
+M1 & 实现并检验平均 plant、编码器、共享母线，完成 M01--M02 数值定标。另安排 M03 的开关参考。 & 2--4 \\
+M2 & 接生产核心与事件调度，跑 C01--C07 的 SIL 子集、T01--T03 软件注入和保护首轮。保留失败重放入口。 & 4--7 \\
+M3 & 整理板级探针、USB/Teensy/CAN 工装；完成实时时序、输入设备和故障逻辑回归，再执行台架基本用例。 & 3--5 \\
+M4 & 校正模型、运行双轴回生与扩展模式、汇总覆盖、阈值及差异。 & 3--5 \\
+\bottomrule
+\end{tabularx}
+
+工期为具备基础设备后单人 13--23 个工程日的粗估。完整电流 HIL 实时 I/O、ACIM 或双轴机械工装若需新做，单独估算。阶段负责人依次明确软件模型、生产代码接入、台架电气及结果复核责任。若缺实物，M0--M2 仍可执行并交付部分证据。
+
+\paragraph{上板次序}
+先在隔离输出或驱动禁能条件下验证启动、PWM、回调和通信负载，再用带防护、限流和独立断能的低能量单轴建立正反向和电流标定。双轴、回生和高惯量组在已确认电源受能、制动散热与最大母线电压后加入。实验室确认供电、功率级、制动电阻、负载和探头额定；异常时独立切断，保存触发前波形；清故障和重新使能按两个事件记录。电气危险的故障优先从 SIL、禁能真板或模拟输入完成。\src{docs/testing.rst}{11}；\src{Firmware/MotorControl/low_level.cpp}{322}
+
+\paragraph{验收证据}
+模型层以解析解、守恒和步长收敛对照；SIL 验收包括原始 C++ 路径、时间戳和事件重放；HIL 以同步的 GPIO/示波器或逻辑分析仪波形核对采样、PWM 写入与关断；台架以独立校准过的传感器记录电流、母线电压及机械量。每层报告通过、失败、未执行或范围不适用，并注明原因。对 R1--R6 等代码分析风险逐项给出复现、经测量排除、或保留待验证的证据。只有实物数据齐全的项目可以出具本配置的闭环、时序和功率保护结论。
+
+\section{复现命令与日志格式}
+\subsection{建立目标构建和主机测试基线}
+在固定提交的独立检出执行，避免生成文件扰动分析用的工作目录。下列目标构建命令依据仓库 CI，首轮使用已验证的 ARM GCC 13.3.1，正式回归将工具版本和输出哈希一同归档。
+\begin{verbatim}
+cd Firmware
+cp tup.config.default tup.config
+printf '\nCONFIG_BOARD_VERSION=v3.6-56V\n' >> tup.config
+mkdir -p autogen
+python3 ../tools/odrive/version.py --output autogen/version.c
+tup init
+tup generate ./tup_build.sh
+bash -xe ./tup_build.sh
+arm-none-eabi-size build/ODriveFirmware.elf
+\end{verbatim}
+在 \code{Firmware} 目录可用下列命令运行已有 C++ 主机测试；扩展的 SIL 回归需另外实现并纳入持续集成。
+\begin{verbatim}
+out=$(mktemp -d)
+g++ -O3 -std=c++17 -I. -IMotorControl -Ifibre-cpp/include \
+    -IDrivers/DRV8301 -Idoctest Tests/*.cpp -o "$out/test_runner"
+"$out/test_runner"
+\end{verbatim}
+\src{.github/workflows/firmware.yaml}{105}；\src{Firmware/Tupfile.lua}{459}
+
+HIL 使用经现场核对的 rig 文件；例如在 \code{tools/odrive/tests} 下，用下面的入口跑闭环用例，命令中的路径指向实际设备定义。
+\begin{verbatim}
+python3 closed_loop_test.py --test-rig-yaml /path/to/verified-rig.yaml
+\end{verbatim}
+\src{docs/testing.rst}{32}；\src{tools/odrive/tests/test_runner.py}{1012}
+
+\subsection{工况标识与故障重放}
+跑一次用例时按下列顺序固化证据。初始化快照另含编译板版、实际板版、ODrive 序列号的现场编号、探针版本与外部时钟身份。需要共享材料时移除设备序列号等现场识别信息。
+
+\begin{enumerate}
+  \item 从固定源代码和配置生成执行产物。分别保存二进制哈希、仿真适配层版本、板版、编译器以及运行环境。
+  \item 根据场景建立初始状态和事件队列。预运行到信号稳定且估计有效；显式检查状态准入并保存注入前最近一段历史。
+  \item 执行相同事件种子下的基准与注入运行。用机器判据检查最早可见差异，导出故障上下文并按实际检测、撤销、回 IDLE 和可恢复时间排序。
+  \item 对失败回归单独重放一次。记录是否稳定复现、在何种输入或编译配置下发生，以及波形能否与预期事件匹配。原始日志与处理脚本版本关联。
+\end{enumerate}
+
+\subsection{日志和波形}
+每次运行保留一份结构化元数据，包含用例编号、层级、提交、板版、配置快照、软件和依赖版本、步长/事件顺序、制造参数或辨识来源、随机种子、仪器时间基及阈值版本。时序记录以单调运行 tick 为横轴，同时保存固件回卷 tick 和对应触发事件；轴号用 \code{0/1}。以下字段用于 CSV 或 Parquet 导出，可按采样域分别记录后用 \code{tick} 对齐。
+\begin{quote}
+\code{tick,fw_tick,axis,event,requested_state,state,is_armed,moe,}\par
+\code{phase_rad,phase_vel_rad_s,pos_turn,vel_turn_s,torque_cmd_Nm,}\par
+\code{ia_A,ib_A,ic_A,id_ref_A,iq_ref_A,id_A,iq_A,vbus_V,ibus_est_A,}\par
+\code{ibus_plant_A,pwm_a,pwm_b,pwm_c,brake_duty,adc_flags,}\par
+\code{axis_error,motor_error,encoder_error,controller_error,system_error}
+\end{quote}
+用于故障判定的原始位和事件序列应保存。作图可降采样，指标计算使用触发窗口的原始数据。每个失败用例附注入时间、首个异常拍、期望及实测曲线、可直接重放的输入与配置。引用板级验证数据时注明采样方式和测量误差，记录模型到实物的误差与剩余覆盖条件。
+
+\end{document}

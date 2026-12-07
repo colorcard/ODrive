@@ -32,6 +32,7 @@ After configuration, the VS Code build task uses that directory.
 ### Repository Structure
  * **Firmware**: ODrive firmware
  * **hardware**: Board schematics, datasheets and vendor firmware
+ * **report**: Chinese firmware analysis and simulation reports
  * **tools**: Python library & tools
  * **docs**: Documentation
 
