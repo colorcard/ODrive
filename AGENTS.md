@@ -10,7 +10,8 @@
 
 本仓库是 **ODrive v3.x 经典固件**（上游 `odriverobotics/ODrive`，当前检出约 `fw-v0.5.6`）。本地还包含：
 
-- `ODrive-MKS/`：Makerbase MKS ODrive_S 的独立 Git 仓库，含原理图、厂商固件和中文教程
+- `hardware/`：整理后的板卡原理图、数据手册、厂商固件和教程索引
+- `ODrive-MKS/`：Makerbase MKS ODrive_S 的独立 Git 仓库，原始厂商资料
 - `analysis/`：中文固件分析、仿真计划及模型脚本
 - `output/pdf/`：上述中文文档的编译 PDF
 
