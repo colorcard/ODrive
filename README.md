@@ -92,6 +92,18 @@ Firmware/build/compile_commands.json
 
 `compile_commands.json` 供 VSCode IntelliSense 使用。
 
+### VS Code IntelliSense
+
+`autogen/` 是 CMake 在 `Firmware/build/autogen` 生成的，不需要手动创建。VS Code 配置分两处：
+
+- 根目录 `.vscode/settings.json` 指向 `Firmware/build/compile_commands.json`；
+- `Firmware/.vscode/c_cpp_properties.json` 的 `includePath` 包含 `Firmware/build`，而不是
+  `Firmware/build/autogen`。
+
+如果仍然提示找不到 `autogen/interfaces.hpp`，先确认
+`Firmware/build/compile_commands.json` 存在，然后在 VS Code 执行
+“C/C++: Reset IntelliSense Database” 或重新加载窗口。
+
 ## 烧录
 
 ### DFU
