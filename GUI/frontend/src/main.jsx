@@ -13,6 +13,12 @@ const fonts = {
   mono: `'IBM Plex Mono', 'JetBrains Mono', 'SFMono-Regular', Menlo, Consolas, monospace`,
 }
 
+const lightColorModeManager = {
+  type: 'localStorage',
+  get: () => 'light',
+  set: () => {},
+}
+
 const theme = extendTheme({
   config: {
     initialColorMode: 'light',
@@ -206,7 +212,7 @@ createRoot(document.getElementById('root')).render(
   <StrictMode>
     <Provider store={store}>
       <PersistGate loading={null} persistor={persistor}>
-        <ChakraProvider theme={theme}>
+        <ChakraProvider theme={theme} colorModeManager={lightColorModeManager}>
           <App />
         </ChakraProvider>
       </PersistGate>

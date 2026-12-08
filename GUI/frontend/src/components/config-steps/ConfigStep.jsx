@@ -17,7 +17,7 @@ const ConfigStep = ({ stepId, wizard, columns = { base: 1, lg: 2 }, extraTop, ex
       {extraTop}
       <SimpleGrid columns={columns} spacing={4}>
         {def.groups.map((group) => (
-          <Card key={group.title} bg="white" variant="outline" borderColor="industrial.200">
+          <Card key={group.title} bg="white" color="industrial.900" variant="outline" borderColor="industrial.200">
             <CardBody>
               <Heading size="sm" color="steel.700" mb={3}>{group.title}</Heading>
               <ParameterFormGrid

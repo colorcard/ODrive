@@ -19,6 +19,9 @@ const ParameterSelect = ({
       value={value ?? ''}
       isDisabled={isDisabled}
       onChange={(e) => onChange(Number(e.target.value))}
+      bg="white"
+      color="industrial.900"
+      borderColor="industrial.300"
     >
       {value === undefined && <option value="">未知</option>}
       {options.map((o) => (
@@ -26,7 +29,7 @@ const ParameterSelect = ({
       ))}
     </Select>
     {onRefresh && (
-      <Tooltip label="Read current value from device">
+      <Tooltip label="从设备读取当前值">
         <IconButton
           aria-label="Refresh"
           size={size}

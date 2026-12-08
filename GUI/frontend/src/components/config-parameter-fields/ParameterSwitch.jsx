@@ -19,7 +19,7 @@ const ParameterSwitch = ({
       colorScheme="green"
     />
     {onRefresh && (
-      <Tooltip label="Read current value from device">
+      <Tooltip label="从设备读取当前值">
         <IconButton
           aria-label="Refresh"
           size="sm"

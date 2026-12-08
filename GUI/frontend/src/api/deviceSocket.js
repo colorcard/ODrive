@@ -4,7 +4,7 @@
 // backend, so config reads no longer contend with the stream.
 import { telemetryUrl } from './backend'
 
-const REQUEST_TIMEOUT_MS = 8000
+const REQUEST_TIMEOUT_MS = 20000
 
 const sockets = new Map() // serial -> DeviceSocket
 

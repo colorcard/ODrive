@@ -64,7 +64,7 @@ const ParameterInput = ({
       type="text"
       inputMode="decimal"
       value={text}
-      placeholder={value === undefined ? 'unknown' : ''}
+      placeholder={value === undefined ? '未知' : ''}
       isDisabled={isDisabled}
       isInvalid={isInvalid}
       errorBorderColor="red.400"
@@ -86,6 +86,10 @@ const ParameterInput = ({
       }}
       fontFamily="mono"
       textAlign="right"
+      bg="white"
+      color="industrial.900"
+      borderColor="industrial.300"
+      _placeholder={{ color: 'industrial.500' }}
     />
   )
 
@@ -95,13 +99,13 @@ const ParameterInput = ({
         {unit ? (
           <InputGroup size={size}>
             {input}
-            <InputRightAddon px={2} fontSize="xs">{unit}</InputRightAddon>
+            <InputRightAddon px={2} fontSize="xs" bg="industrial.100" color="industrial.700" borderColor="industrial.300">{unit}</InputRightAddon>
           </InputGroup>
         ) : (
           input
         )}
         {onRefresh && (
-          <Tooltip label="Read current value from device">
+          <Tooltip label="从设备读取当前值">
             <IconButton
               aria-label="Refresh"
               size={size}
@@ -114,7 +118,7 @@ const ParameterInput = ({
         )}
       </HStack>
       {isInvalid && (
-        <Text fontSize="xs" color="red.300" textAlign="right">{error}</Text>
+        <Text fontSize="xs" color="red.600" textAlign="right">{error}</Text>
       )}
     </VStack>
   )
@@ -124,10 +128,10 @@ function validationError(text, { min, max, isInteger }) {
   // Empty or in-progress entries are not flagged.
   if (text === '' || text === '-' || text === '.' || text === '-.') return null
   const num = Number(text)
-  if (!Number.isFinite(num)) return 'Must be a number'
-  if (isInteger && !Number.isInteger(num)) return 'Must be a whole number'
-  if (min != null && num < min) return `Must be ≥ ${min}`
-  if (max != null && num > max) return `Must be ≤ ${max}`
+  if (!Number.isFinite(num)) return '必须是数字'
+  if (isInteger && !Number.isInteger(num)) return '必须是整数'
+  if (min != null && num < min) return `必须 ≥ ${min}`
+  if (max != null && num > max) return `必须 ≤ ${max}`
   return null
 }
 

@@ -1,3 +1,4 @@
+import math
 import threading
 from typing import Any, Dict, List, Iterable
 
@@ -63,6 +64,10 @@ def _resolve_attr(root: Any, dotted: str) -> Any:
 def get_attr_value(root: Any, dotted: str) -> Any:
     val = _resolve_attr(root, dotted)
     if isinstance(val, (int, float, bool, str)):
+        # JSON cannot represent Infinity/NaN; treat them as unreadable instead
+        # of poisoning the whole batch response with invalid JSON.
+        if isinstance(val, float) and not math.isfinite(val):
+            return None
         return val
     raise TypeError(f"'{dotted}' is not a scalar (got {val.__class__.__name__})")
 

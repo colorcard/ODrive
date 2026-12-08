@@ -61,7 +61,7 @@ const ParameterField = ({ field, fwLine, value, known, edited, onChange, onRefre
     <HStack justify="space-between" align="center" spacing={3} py={1}>
       <VStack align="start" spacing={0} flex="1" minW={0}>
         <HStack spacing={1}>
-          <Text fontSize="sm" noOfLines={2}>{field.label}</Text>
+          <Text fontSize="sm" noOfLines={2} color="industrial.900">{field.label}</Text>
           {field.tooltip && (
             <Tooltip label={field.tooltip} hasArrow placement="top">
               <Icon as={InfoOutlineIcon} color="industrial.500" boxSize={3} />
