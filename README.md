@@ -17,19 +17,21 @@
 
 - **[AGENTS.md](AGENTS.md)**：硬件、构建、烧录、配置、故障与实机测试记录
 - **[hardware/README.md](hardware/README.md)**：原理图、数据手册、厂商固件索引
-- **[report/README.md](report/README.md)**：中文固件分析与仿真验证报告
+- **[report/odrive_beginner_guide.pdf](report/odrive_beginner_guide.pdf)**：新手入门指南（接线、启动、状态机、校准、控制环）
+- **[report/README.md](report/README.md)**：中文入门指南、固件分析与仿真验证报告
 
 ## 快速入口
 
 | 我想…… | 先看 |
 |---|---|
+| 第一次接触这个项目 | `report/odrive_beginner_guide.pdf` |
 | 了解项目全貌 | 本 README + `AGENTS.md` §1 |
 | 构建固件 | 本文“构建”一节 |
 | 烧录固件 | 本文“烧录”一节 + `AGENTS.md` §4 |
 | 配置电机/编码器 | `AGENTS.md` §5 + 本文“连接与配置” |
 | 用 GUI 监控/调参 | 本文“GUI” + `GUI/README.md` |
 | 看硬件资料 | `hardware/README.md` |
-| 看固件分析报告 | `report/README.md` |
+| 看入门指南/分析报告 | `report/README.md` |
 | 读代码 | 本文“代码阅读顺序” |
 | 查已知问题 | `AGENTS.md` §7、§9.2 |
 
