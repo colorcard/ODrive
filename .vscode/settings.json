@@ -4,5 +4,12 @@
     "C_Cpp.default.cStandard": "c11",
     "C_Cpp.default.cppStandard": "c++17",
     "cmake.sourceDirectory": "${workspaceFolder}/Firmware",
-    "cmake.buildDirectory": "${workspaceFolder}/Firmware/build"
+    "cmake.buildDirectory": "${workspaceFolder}/Firmware/build",
+    "cmake.generator": "Ninja",
+    "cmake.configureSettings": {
+        "ARM_COMPILER_PATH": "/Users/colorcard/toolchains/arm-gnu-toolchain-13.3.rel1-darwin-arm64-arm-none-eabi/bin",
+        "CONFIG_BOARD_VERSION": "v3.6-56V",
+        "CMAKE_BUILD_TYPE": "Release",
+        "CONFIG_STRICT": "ON"
+    }
 }

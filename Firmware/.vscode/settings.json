@@ -1,6 +1,13 @@
 {
     "C_Cpp.intelliSenseEngine": "Default",
     "C_Cpp.intelliSenseEngineFallback": "Disabled",
+    "cmake.generator": "Ninja",
+    "cmake.configureSettings": {
+        "ARM_COMPILER_PATH": "/Users/colorcard/toolchains/arm-gnu-toolchain-13.3.rel1-darwin-arm64-arm-none-eabi/bin",
+        "CONFIG_BOARD_VERSION": "v3.6-56V",
+        "CMAKE_BUILD_TYPE": "Release",
+        "CONFIG_STRICT": "ON"
+    },
     "cortex-debug.armToolchainPath": "/Users/colorcard/toolchains/arm-gnu-toolchain-13.3.rel1-darwin-arm64-arm-none-eabi/bin",
     "cortex-debug.openocdPath": "/Users/colorcard/.local/bin/openocd",
     "files.associations": {
