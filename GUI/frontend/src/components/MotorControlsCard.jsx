@@ -33,7 +33,7 @@ const MotorControlsCard = ({ isActive = true, compact = false }) => {
             <Heading size="sm" color="industrial.900">电机控制 · 轴：</Heading>
             <AxisSelector showLabel={false} size="xs" />
           </HStack>
-          <Badge colorScheme={stateColor}>{getAxisStateName(state)}</Badge>
+          <Badge colorScheme={stateColor} variant="solid">{getAxisStateName(state)}</Badge>
         </HStack>
         <MotorControls currentState={typeof state === 'number' ? state : null} hasErrors={hasErrors} variant="full" compact={compact} />
         {hasErrors && (

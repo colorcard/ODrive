@@ -251,7 +251,7 @@ const DeviceList = () => {
                 </HStack>
                 <HStack justify="space-between">
                   <Text fontSize="sm" color="industrial.600">轴 {selectedAxis} 状态</Text>
-                  <Badge colorScheme={axisColor(live.axis_state)}>
+                  <Badge colorScheme={axisColor(live.axis_state)} variant="solid">
                     {getAxisStateName(live.axis_state)}
                   </Badge>
                 </HStack>

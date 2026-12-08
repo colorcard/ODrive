@@ -135,6 +135,8 @@ const MainTabs = () => {
                 fontWeight: 700,
                 bg: 'industrial.50',
               }}
+              _focus={{ boxShadow: 'none' }}
+              _focusVisible={{ outline: '2px solid', outlineColor: 'safety.500', outlineOffset: '2px' }}
             >
               {tabConfig.label}
             </Tab>
