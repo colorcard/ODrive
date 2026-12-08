@@ -67,7 +67,11 @@ def get_attr_value(root: Any, dotted: str) -> Any:
         # JSON cannot represent Infinity/NaN; treat them as unreadable instead
         # of poisoning the whole batch response with invalid JSON.
         if isinstance(val, float) and not math.isfinite(val):
-            return None
+            # JSON has no Infinity/NaN. Preserve the two infinities as strings
+            # so the UI can render them as ∞ instead of "unknown".
+            if math.isnan(val):
+                return None
+            return 'Infinity' if val > 0 else '-Infinity'
         return val
     raise TypeError(f"'{dotted}' is not a scalar (got {val.__class__.__name__})")
 

@@ -38,6 +38,14 @@ const ParameterInput = ({
       setText('')
       return
     }
+    if (value === 'Infinity') {
+      setText('∞')
+      return
+    }
+    if (value === '-Infinity') {
+      setText('-∞')
+      return
+    }
     const num = Number(value)
     if (Number.isFinite(num)) {
       setText(decimals != null ? String(roundTrim(num, decimals)) : String(num))
@@ -48,7 +56,7 @@ const ParameterInput = ({
   }, [value])
 
   const commit = (raw) => {
-    if (raw === '' || raw === '-' || raw === '.' || raw === '-.') return
+    if (raw === '' || raw === '-' || raw === '.' || raw === '-.' || raw === '∞' || raw === '-∞') return
     const num = Number(raw)
     if (Number.isFinite(num)) onChange(num)
   }
@@ -126,7 +134,7 @@ const ParameterInput = ({
 
 function validationError(text, { min, max, isInteger }) {
   // Empty or in-progress entries are not flagged.
-  if (text === '' || text === '-' || text === '.' || text === '-.') return null
+  if (text === '' || text === '-' || text === '.' || text === '-.' || text === '∞' || text === '-∞') return null
   const num = Number(text)
   if (!Number.isFinite(num)) return '必须是数字'
   if (isInteger && !Number.isInteger(num)) return '必须是整数'
