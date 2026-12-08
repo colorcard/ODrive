@@ -402,8 +402,12 @@ odrv0.axis0.requested_state = AXIS_STATE_IDLE
 \]
 正值的限速、加速和减速界是规划输入的物理前提。该生产规划函数内部直接除以这些量，边界验证应单独覆盖零值、不合理值和运行中改目标。验证连续性时在 $T_a$、$T_a+T_v$ 和 $T_f$ 左右取样，分别比较位置、速度和允许不连续的加速度。\src{Firmware/MotorControl/trapTraj.cpp}{18}\quad\src{Firmware/MotorControl/trapTraj.cpp}{64}
 
-\section{电机执行链与 FOC}
-图~\ref{fig:control} 给出高电流 PMSM 的主信号链。
+\section{控制律：从给定到 PWM}
+\label{sec:control-law}
+
+本节把外环、转矩到电流、电流环和调制串成一条链。图~\ref{fig:control} 给出主信号链，
+表~\ref{tab:control-signals} 汇总每一级的输入、输出和单位。控制律在每个 8~kHz
+控制中断中执行一次，周期 $T_s=125\,\mu\mathrm{s}$。
 
 \begin{figure}[htbp]
 \centering
@@ -430,20 +434,277 @@ odrv0.axis0.requested_state = AXIS_STATE_IDLE
 \caption{高电流 PMSM 控制主链。有感外环可用位置与速度，无感路径仅将速度送入外环。FOC 同时使用相电流和换相角。}
 \label{fig:control}
 \end{figure}
-\subsection{转矩到电压或电流}
-以常规高电流 PMSM 路径为例，\code{Motor::update()} 在方向、可用电流及转矩常数约束下把转矩换算为 $i_q^*$，先限制 $i_d^*$，再按剩余电流圆约束钳制 $i_q^*$。可用电流取配置、驱动/检测能力和两路温度降额的限制；Gimbal 模式具有电压语义，ACIM 路径可启用自励磁并按转子磁链换算。可选 $R$、$\omega L$、反电动势项加入电压前馈。电流 PI 以配置带宽 $\omega_b$ 和单一相电感、电阻设定 $K_p=L\omega_b$、$K_i=(R/L)K_p$，对强凸极电机的不同轴电感需在仿真单独处理。\src{Firmware/MotorControl/motor.cpp}{295}；\src{Firmware/MotorControl/motor.cpp}{365}；\src{Firmware/MotorControl/motor.cpp}{515}
 
-\subsection{电流采样、坐标变换和调制}
-两分流重建后，代码用 $i_\alpha=i_a$、$i_\beta=(i_b-i_c)/\sqrt{3}$。采样角与输出角分别按各自的时间戳外推，
+\begin{table}[htbp]
+\centering
+\small
+\caption{控制律各级的输入、输出与单位。}
+\label{tab:control-signals}
+\begin{tabularx}{\linewidth}{@{}P{.16\linewidth}P{.27\linewidth}P{.25\linewidth}Y@{}}
+\toprule
+级 & 输入 & 输出 & 作用 \\
+\midrule
+输入模式 & \code{input_pos/vel/torque} & \code{pos/vel/torque_setpoint} & 直通、斜坡、轨迹、滤波、镜像 \\
+位置环 & $x^*,\hat{x}$ & $v_{des}$ & 位置误差转速度给定 \\
+速度环 & $v_{des},\hat{v}$ & $\tau$ & 速度 PI，输出转矩 \\
+转矩限幅 & $\tau$ & $\tau$ & 电流、温度、母线约束 \\
+转矩→电流 & $\tau$ & $i_d^*,i_q^*$ & $i_q^*=\tau/K_t$，电流圆限幅 \\
+电流环 & $i_d^*,i_q^*,i_d,i_q$ & $v_d,v_q$ & PI + 电压前馈 \\
+调制 & $v_d,v_q,V_{\mathrm{bus}}$ & $m_\alpha,m_\beta$ & 逆 Park + SVM \\
+功率级 & 三相占空比 & 相电流、位置 & 电机与编码器 \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsection{执行顺序与状态机的关系}
+\code{control_loop_cb()} 是 8~kHz 实时链的总调度器；\code{Axis::run_state_machine_loop()}
+是低优先级状态机线程，只负责“什么时候允许闭环、什么时候校准”。进入
+\code{CLOSED_LOOP_CONTROL} 后，状态机线程调用 \code{start_closed_loop_control()} 连接
+编码器、控制器和电机端口，然后等待；实时链每个周期按以下顺序执行：
+\begin{enumerate}
+  \item 标旧所有 \code{OutputPort}，更新限位、错误和看门狗；
+  \item 更新热敏和所有轴的编码器；
+  \item 每轴依次更新无感/ACIM 估计、\code{Controller}、开环控制器、\code{Motor}、电流环；
+  \item 唤醒 axis 线程。
+\end{enumerate}
+顺序不能交换：控制器需要本拍编码器估计，Motor 需要本拍转矩给定，FOC 需要本拍
+$i_d,i_q$ 和相位。后级读不到本拍 \code{OutputPort} 就会报估计/给定错误。
+\src{Firmware/MotorControl/main.cpp}{360}；\src{Firmware/MotorControl/axis.cpp}{341}
+
+\subsection{输入模式与给定生成}
+输入模式决定 \code{pos_setpoint_}、\code{vel_setpoint_}、\code{torque_setpoint_}
+如何产生；它和控制模式是正交的：输入模式回答“给定怎么来”，控制模式回答“用哪几层反馈”。
+
+\begin{table}[htbp]
+\centering
+\small
+\caption{主要输入模式及其给定生成方式。}
+\label{tab:input-modes}
+\begin{tabularx}{\linewidth}{@{}P{.23\linewidth}P{.34\linewidth}Y@{}}
+\toprule
+\code{input_mode} & 给定 & 说明 \\
+\midrule
+\code{INACTIVE} & 保持上一拍 & 暂停输入，setpoint 不更新 \\
+\code{PASSTHROUGH} & \code{input_*} $\to$ \code{*_setpoint} & 直通，适合外部规划器 \\
+\code{VEL_RAMP} & \code{vel_setpoint} 斜坡到 \code{input_vel} & 斜率 \code{vel_ramp_rate} \\
+\code{TORQUE_RAMP} & \code{torque_setpoint} 斜坡到 \code{input_torque} & 斜率 \code{torque_ramp_rate} \\
+\code{POS_FILTER} & 二阶位置滤波 & 位置平滑，输出加速度前馈 \\
+\code{TRAP_TRAJ} & 梯形轨迹 & 点到点位置运动 \\
+\code{MIRROR} & 复制另一轴 & 双轴同步 \\
+\code{TUNING} & 正弦注入 & 频率响应/辨识 \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\code{VEL_RAMP} 的离散更新为
 \[
- \theta_{\mathrm{event}}=\theta_{\mathrm{ctrl}}+
-     \omega_e\frac{t_{\mathrm{event}}-t_{\mathrm{ctrl}}}{f_t},\qquad
+ v_s[k+1]=v_s[k]+\operatorname{clamp}\left(v^*-v_s[k],\,
+   \pm\dot v_{\max}T_s\right),
+\]
+其中 $v_s$ 是 \code{vel_setpoint_}，$v^*$ 是 \code{input_vel}，
+$\dot v_{\max}$ 是 \code{vel_ramp_rate}，单位 $(\mathrm{turn/s})/\mathrm{s}$。
+\code{POS_FILTER} 的二阶滤波为
+\[
+ a=k_p(x^*-x_s)+k_i(v^*-v_s),\qquad
+ \tau_{\mathrm{ff}}=aJ,\qquad
+ v_s\leftarrow v_s+T_sa,\qquad
+ x_s\leftarrow x_s+T_sv_s,
+\]
+其中 $J$ 是 \code{inertia}，单位 $\mathrm{N\cdot m/(turn/s^2)}$。
+\code{TRAP_TRAJ} 用梯形速度规划生成 $x_s,v_s$，轨迹结束后保持终点。
+\src{Firmware/MotorControl/controller.cpp}{192}；\src{Firmware/MotorControl/controller.cpp}{220}；
+\src{Firmware/MotorControl/controller.cpp}{259}
+
+\subsection{位置环、速度环与转矩限幅}
+设位置给定 $x^*$、位置估计 $\hat x$、速度给定 $v_{des}$、速度估计 $\hat v$，
+位置环为
+\[
+ v_{des}=v_{\mathrm{ff}}+K_x(x^*-\hat x),
+\]
+其中 $v_{\mathrm{ff}}$ 是输入模式产生的速度前馈，$K_x$ 是 \code{pos_gain}，
+单位 $(\mathrm{turn/s})/\mathrm{turn}$。速度给定随后被 \code{vel_limit} 限幅。
+若启用增益调度，且 $|x^*-\hat x|\le w$，则速度环增益乘以
+$\gamma=|x^*-\hat x|/w$；这能减小到位保持时的抖动，但会牺牲小误差下的刚度。
+
+速度环为
+\[
+ \tau=\tau_{\mathrm{ff}}+\tau_{\mathrm{cog}}
+   +\gamma K_v(v_{des}-\hat v)+\tau_I,
+\]
+其中 $K_v$ 是 \code{vel_gain}，单位 $\mathrm{N\cdot m/(turn/s)}$；
+$\tau_I$ 是速度积分器，离散更新为
+\[
+ \tau_I[k+1]=\operatorname{clamp}\left(
+   \tau_I[k]+\gamma K_iT_s(v_{des}-\hat v),\,
+   \pm\tau_{I,\max}\right),
+\]
+$K_i$ 是 \code{vel_integrator_gain}，单位 $\mathrm{N\cdot m/(turn/s\cdot s)}$。
+转矩饱和时不再积分，并按 $\tau_I\leftarrow0.99\tau_I$ 缓慢释放，避免退出饱和后过冲。
+
+\begin{table}[htbp]
+\centering
+\small
+\caption{控制模式与启用的反馈层。}
+\label{tab:control-modes}
+\begin{tabularx}{\linewidth}{@{}P{.24\linewidth}P{.14\linewidth}P{.14\linewidth}Y@{}}
+\toprule
+\code{control_mode} & 位置环 & 速度环 & 输出 \\
+\midrule
+\code{TORQUE_CONTROL} & -- & -- & 转矩给定（可加齿槽前馈） \\
+\code{VELOCITY_CONTROL} & -- & PI & 速度 PI 输出转矩 \\
+\code{POSITION_CONTROL} & P & PI & 位置 P 输出速度，再速度 PI 输出转矩 \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+转矩上限由电流上限、母线电压和温度降额共同决定。对 PMSM，
+\[
+ \tau_{\max}=i_{\mathrm{lim}}K_t,\qquad
+ i_{\mathrm{lim}}=\min\left(i_{\mathrm{cfg}},i_{\mathrm{hw}},
+   i_{\mathrm{fet}}(T),i_{\mathrm{motor}}(T)\right),
+\]
+其中 $i_{\mathrm{cfg}}$ 是 \code{current_lim}，$i_{\mathrm{hw}}$ 是采样/驱动量程，
+后两项是 FET 和电机热敏限流。ACIM 还要乘以转子磁链。
+超速保护阈值为 $\eta v_{\mathrm{lim}}$，$\eta$ 是 \code{vel_limit_tolerance}，
+默认 1.2，即允许 20\% 的瞬时超速后再报 \code{ERROR_OVERSPEED}。
+\src{Firmware/MotorControl/controller.cpp}{300}；\src{Firmware/MotorControl/controller.cpp}{330}；
+\src{Firmware/MotorControl/controller.cpp}{370}；\src{Firmware/MotorControl/motor.cpp}{369}
+
+\subsection{转矩到电流}
+对常规 PMSM，\code{Motor::update()} 把转矩换算为 q 轴电流：
+\[
+ i_q^*=\frac{\tau}{K_t},\qquad i_d^*=0.
+\]
+对 ACIM，$i_q^*=\tau/(K_t\psi_r)$，$i_d^*$ 由磁链/自励磁逻辑给出。
+电流先做圆限幅：
+\[
+ |i_d^*|\le0.99i_{\mathrm{lim}},\qquad
+ |i_q^*|\le\sqrt{i_{\mathrm{lim}}^2-(i_d^*)^2}.
+\]
+这样保证 $\sqrt{(i_d^*)^2+(i_q^*)^2}\le i_{\mathrm{lim}}$，不会因为 d 轴励磁占用额度
+而让 q 轴电流超过硬件能力。
+
+可选的电压前馈为
+\[
+ v_d^{\mathrm{ff}}=Ri_d^*-\omega_eLi_q^*,\qquad
+ v_q^{\mathrm{ff}}=Ri_q^*+\omega_eLi_d^*+\omega_e\lambda_m,
+\]
+其中 $\omega_e$ 是电角速度，$\lambda_m\approx\frac{2}{3}K_t/p$ 是永磁磁链，
+$p$ 是极对数。代码使用单一的 \code{phase_inductance}，强凸极电机（$L_d\ne L_q$）
+需要另行修正。Gimbal 模式把 $(i_d,i_q)$ 直接当作电压给定，跳过电流 PI。
+\src{Firmware/MotorControl/motor.cpp}{523}
+
+\subsection{电流环、Park 变换与 SVM}
+两分流重建后，Clarke 变换为
+\[
+ i_\alpha=i_a,\qquad i_\beta=\frac{i_b-i_c}{\sqrt{3}}.
+\]
+Park 变换使用补偿到电流采样时刻的角度：
+\[
+ \theta_i=\theta_e+\omega_e\frac{t_i-t_c}{f_t},\qquad
  \begin{bmatrix}i_d\\i_q\end{bmatrix}
  =\begin{bmatrix}\cos\theta_i & \sin\theta_i\\
  -\sin\theta_i & \cos\theta_i\end{bmatrix}
  \begin{bmatrix}i_\alpha\\i_\beta\end{bmatrix}.
 \]
-代码在无符号 tick 差上做有符号解释，并对电流样本与控制拍相隔过远的情况报错。v3 阈值为 1878 tick，约 $11.18\,\mu\mathrm{s}$。PMSM 电流模式计算 $v_{d,q}=v_{d,q,\mathrm{ff}}+K_p(i^*_{d,q}-i_{d,q})+z_{d,q}$，除以 $2V_{\mathrm{bus}}/3$ 得到调制向量。向量超过 $0.80\sqrt{3}/2$ 时按比例缩小，积分值乘 $0.99$，其余周期按电流误差积分。电压模式直接按母线归一化。逆 Park 后用 SVM 生成三相占空比，缺失估计、无效调制或超范围返回错误。该路径还估算 $I_{\mathrm{bus}}=m_d i_d+m_q i_q$ 并报告估算功率。母线实测电压来自 ADC。\src{Firmware/MotorControl/foc.cpp}{5}；\src{Firmware/MotorControl/foc.cpp}{66}；\src{Firmware/MotorControl/utils.cpp}{1}；\src{Firmware/MotorControl/low_level.cpp}{315}
+电流 PI 为
+\[
+ v_d=v_d^{\mathrm{ff}}+K_p(i_d^*-i_d)+z_d,\qquad
+ v_q=v_q^{\mathrm{ff}}+K_p(i_q^*-i_q)+z_q,
+\]
+其中
+\[
+ K_p=L\omega_b,\qquad K_i=R\omega_b,\qquad
+ z_{d,q}[k+1]=z_{d,q}[k]+K_iT_s(i_{d,q}^*-i_{d,q}),
+\]
+$\omega_b$ 是 \code{current_control_bandwidth}。代码在电压饱和时把 $z_{d,q}$ 乘 $0.99$，
+其余周期才累加，形成电流环的抗积分饱和。
+
+调制量为
+\[
+ m_d=\frac{v_d}{2V_{\mathrm{bus}}/3},\qquad
+ m_q=\frac{v_q}{2V_{\mathrm{bus}}/3}.
+\]
+电压矢量限幅为
+\[
+ \sqrt{m_d^2+m_q^2}\le0.80\frac{\sqrt{3}}{2}.
+\]
+超限时 $m_d,m_q$ 等比缩小，积分项乘 $0.99$。逆 Park 使用补偿到 PWM 输出时刻的角度：
+\[
+ \theta_o=\theta_e+\omega_e\frac{t_o-t_c}{f_t},\qquad
+ \begin{bmatrix}m_\alpha\\m_\beta\end{bmatrix}
+ =\begin{bmatrix}\cos\theta_o & -\sin\theta_o\\
+ \sin\theta_o & \cos\theta_o\end{bmatrix}
+ \begin{bmatrix}m_d\\m_q\end{bmatrix}.
+\]
+最后 SVM 把 $m_\alpha,m_\beta$ 转成三相占空比；若向量超出线性区，返回
+\code{ERROR_MODULATION_MAGNITUDE}。代码还用
+\[
+ I_{\mathrm{bus}}\approx m_di_d+m_qi_q,\qquad
+ P_{\mathrm{elec}}=V_{\mathrm{bus}}I_{\mathrm{bus}}
+\]
+估算母线电流和电功率，供保护与 spinout 检测使用。
+\src{Firmware/MotorControl/foc.cpp}{5}；\src{Firmware/MotorControl/foc.cpp}{66}；
+\src{Firmware/MotorControl/foc.cpp}{191}；\src{Firmware/MotorControl/utils.cpp}{1}
+
+\subsection{时序、调参与常见误区}
+控制链的时序已在第~\ref{sec:timing} 节给出：电流在 $t-\Delta_0$ 或 $t$ 采样，
+控制在 $t$ 计算，PWM 在 $t+3D$ 附近更新。电流 Park 和输出逆 Park 各做一次相位补偿，
+这是低速和高速都能正确换向的关键。若电流样本与控制拍相隔过远，FOC 返回
+\code{ERROR_BAD_TIMING}；v3 的阈值是 1878 tick，约 $11.18\,\mu\mathrm{s}$。
+
+\begin{table}[htbp]
+\centering
+\small
+\caption{主要调参项、所属环路和单位。}
+\label{tab:tuning}
+\begin{tabularx}{\linewidth}{@{}P{.25\linewidth}P{.16\linewidth}P{.24\linewidth}Y@{}}
+\toprule
+参数 & 环路 & 单位 & 作用与风险 \\
+\midrule
+\code{current_control_bandwidth} & 电流环 & rad/s & $K_p=L\omega_b$，$K_i=R\omega_b$；过高放大噪声 \\
+\code{encoder.bandwidth} & PLL & rad/s & $K_p=2\omega$，$K_i=K_p^2/4$；过高放大编码器噪声 \\
+\code{pos_gain} & 位置环 & (turn/s)/turn & 位置刚度；过高会过冲/振荡 \\
+\code{vel_gain} & 速度环 & N·m/(turn/s) & 速度阻尼/刚度；过高会振荡 \\
+\code{vel_integrator_gain} & 速度环 & N·m/(turn/s·s) & 消除稳态误差；过高会过冲/积分饱和 \\
+\code{current_lim} & 转矩限幅 & A & 相电流上限，不是电源输入电流 \\
+\code{vel_limit} & 速度限幅 & turn/s & 速度给定上限和超速阈值基准 \\
+\code{vel_ramp_rate} & 输入 & (turn/s)/s & \code{VEL_RAMP} 的加速度 \\
+\code{inertia} & 前馈 & N·m/(turn/s$^2$) & 加速度前馈，不改变反馈稳定性 \\
+\code{torque_constant} & 转矩→电流 & N·m/A & 约 $8.27/K_V$，建议实测校正 \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+以本机 X2212 为例：$p=7$，$K_t=0.00844\,\mathrm{N\cdot m/A}$，
+$i_{\mathrm{lim}}=1.0\,\mathrm A$，$R=0.115\,\Omega$，$L=1.55\times10^{-5}\,\mathrm H$，
+$V_{\mathrm{bus}}\approx12\,\mathrm V$，$\omega_b=1300\,\mathrm{rad/s}$。于是
+\begin{align*}
+ \tau_{\max}&=1.0\times0.00844=8.44\,\mathrm{mN\cdot m},\\
+ K_p&=L\omega_b=0.0202\,\mathrm{V/A},\qquad
+ K_i=R\omega_b=149.5\,\mathrm{V/(A\cdot s)}.
+\end{align*}
+在 $0.5\,\mathrm{turn/s}$ 空载时，机械功率约
+$0.00844\times2\pi\times0.5=0.0265\,\mathrm W$；1~A 相电流的铜耗约
+$1.5I^2R=0.173\,\mathrm W$。按 12~V 折算，母线电流仅约 17~mA，
+所以 1.8~A 电源做空载测试绰绰有余。带载后转矩和母线电流都会显著上升。
+
+常见误区：
+\begin{itemize}
+  \item \code{pos_gain} 在速度模式不参与计算；速度模式只使用 \code{vel_gain} 和
+        \code{vel_integrator_gain}。
+  \item \code{current_lim} 是相电流，不是 12~V 电源电流；低速时母线电流远小于相电流。
+  \item \code{vel_limit} 不是转矩限制；即使速度很低，电流环仍可能达到 \code{current_lim}。
+  \item \code{VEL_RAMP} 只与 \code{VELOCITY_CONTROL} 搭配；位置模式应使用
+        \code{TRAP_TRAJ} 或 \code{POS_FILTER}。
+  \item \code{encoder.is_ready=false} 时状态机仍可能允许进入闭环，但
+        \code{Encoder::update()} 不更新 \code{phase_}，换相角会停在旧值；必须先做
+        \code{ENCODER_OFFSET_CALIBRATION}。
+  \item \code{torque_constant} 用 $8.27/K_V$ 只是近似；KV 受磁饱和、温度和工作点影响，
+        精确转矩控制需要实测。
+\end{itemize}
+\src{Firmware/MotorControl/controller.cpp}{300}；\src{Firmware/MotorControl/motor.cpp}{523}；
+\src{Firmware/MotorControl/foc.cpp}{66}；\src{Firmware/MotorControl/encoder.cpp}{650}
 
 \section{保护范围与恢复}
 \begin{longtable}{@{}P{.19\linewidth}P{.36\linewidth}P{.37\linewidth}@{}}
