@@ -65,6 +65,9 @@ GUI/.gui.log
 # Local test logs, configuration backups and work files
 /output/
 
+# Local editor settings
+/.vscode/
+
 # OS metadata
 .DS_Store
 
