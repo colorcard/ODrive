@@ -27,6 +27,7 @@
 | 构建固件 | 本文“构建”一节 |
 | 烧录固件 | 本文“烧录”一节 + `AGENTS.md` §4 |
 | 配置电机/编码器 | `AGENTS.md` §5 + 本文“连接与配置” |
+| 用 GUI 监控/调参 | 本文“GUI” + `GUI/README.md` |
 | 看硬件资料 | `hardware/README.md` |
 | 看固件分析报告 | `report/README.md` |
 | 读代码 | 本文“代码阅读顺序” |
@@ -41,7 +42,7 @@ report/         中文固件分析与仿真报告（.tex + PDF）
 tools/          odrivetool、Python 包、Fibre 接口生成器
 docs/           上游 Sphinx 文档（参考用）
 analysis/       上游电机/控制分析脚本（参考用）
-GUI/            上游 Vue/Electron 上位机（当前不使用）
+GUI/            现代 Web GUI（ODrive v0.5.x/0.6.x，React + Flask）
 output/         本地测试日志、配置备份、工作文件
 AGENTS.md       本项目硬件/配置/测试的长期记录
 ```
@@ -49,7 +50,7 @@ AGENTS.md       本项目硬件/配置/测试的长期记录
 注意：
 
 - `tools/odrive` 和 `tools/fibre-tools` **不要删**，CMake 代码生成和 `odrivetool` 依赖它们。
-- `GUI/`、`docs/`、`analysis/` 目前是上游参考内容，不参与固件构建。
+- `GUI/` 是本地使用的现代 Web GUI，启动方式见下文；`docs/`、`analysis/` 是上游参考内容，不参与固件构建。
 - Makerbase 厂商资料已整理到 `hardware/`，不再保留独立的 `ODrive-MKS/` 仓库。
 
 ## 构建
@@ -142,6 +143,21 @@ odrv0.axis0.controller.input_pos = pos + 0.1
 ```
 
 当前安全配置、增益、限流和实测数据见 `AGENTS.md` §5、§9.2。
+
+## GUI
+
+```bash
+./GUI/start.sh
+```
+
+浏览器会打开 <http://127.0.0.1:5001/>。停止：
+
+```bash
+./GUI/stop.sh
+```
+
+GUI 支持 v0.5.x/0.6.x，包含 Dashboard、配置向导、实时曲线、Inspector 和命令控制台。
+端口使用 5001，避免与 macOS AirPlay 的 5000 冲突。完整说明见 `GUI/README.md`。
 
 ## 代码阅读顺序
 

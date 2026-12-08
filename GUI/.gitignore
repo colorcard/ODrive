@@ -1,28 +1,41 @@
-.DS_Store
-node_modules
-/dist
-
-# local env files
-.env.local
-.env.*.local
-
-# Log files
+# Logs
+logs
+*.log
 npm-debug.log*
 yarn-debug.log*
 yarn-error.log*
 pnpm-debug.log*
+lerna-debug.log*
+
+node_modules
+dist
+dist-ssr
+*.local
 
 # Editor directories and files
+.vscode/*
+!.vscode/extensions.json
 .idea
-.vscode
+.DS_Store
 *.suo
 *.ntvs*
 *.njsproj
 *.sln
 *.sw?
 
-#Electron-builder output
-/dist_electron
+#Back-end directories and files (in ../backend/)
+# Ignore venv for python
+.venv/
+__pycache__/
+*.pyc
 
-#Electron icon generator output
-/build
+# Build output
+dist/
+build/
+backend/build/
+backend/dist/
+
+# PyInstaller
+*.manifest
+
+# Note: lockfiles (package-lock.json) are committed for reproducible builds.

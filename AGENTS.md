@@ -11,6 +11,7 @@
 本仓库是 **ODrive v3.x 经典固件**（上游 `odriverobotics/ODrive`，当前检出约 `fw-v0.5.6`）。本地还包含：
 
 - `hardware/`：整理后的板卡原理图、数据手册、厂商固件和教程索引
+- `GUI/`：现代 Web GUI（v0.5.x/0.6.x），启动 `GUI/start.sh`，默认 <http://127.0.0.1:5001/>
 - `report/`：中文固件分析与仿真计划（`.tex` 源文件和编译 PDF）
 - `analysis/`：上游模型/分析脚本（不包含报告源文件）
 - `output/`：本地测试日志、配置备份和工作文件

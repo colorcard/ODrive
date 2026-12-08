@@ -55,10 +55,9 @@ ODrive\.includes
 
 Firmware/Tests/bin/
 
-# GUI
-GUI/dist_electron
-GUI/node_modules
-GUI/build
+# GUI local runtime
+GUI/.gui.pid
+GUI/.gui.log
 
 # Local build directory (the firmware build lives in Firmware/build)
 /build/
