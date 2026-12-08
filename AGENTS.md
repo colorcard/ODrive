@@ -2,7 +2,7 @@
 
 > 本文件面向在本仓库工作的 AI/开发者，记录目标硬件、烧录与配置基线、已知风险，以及不应擅自执行的操作。
 >
-> 最后更新：2026-12-07。硬件参数来自公开资料和本地资料；标有“待实测”的项目必须在实机上确认。
+> 最后更新：2026-12-08。硬件参数来自公开资料和本地资料；标有“待实测”的项目必须在实机上确认。
 
 ---
 
@@ -49,6 +49,7 @@ encoder CPR     = 16384（待用 shadow_count 实测确认，见 §5.3）
 4. **编码器是 ABZ，不是 SPI。** 不要配置 `ENCODER_MODE_SPI_ABS_AMS`。MKS FocEncoder 虽然用 TLE5012B，但板上只引出 5V/A/B/Z/GND。
 5. **固件板型必须与 OTP/硬件一致。** `CONFIG_BOARD_VERSION` 写错会在 `system_init()` 的板型校验里死循环，表现是“烧完不启动/USB 连不上”，不是驱动问题。
 6. **低速/中速来回颤动已应用修复（2026-12-07）。** 最终参数和验证结果见 **§9.2**；`current_lim=1.0A` 仅适用于空载/轻载，带载需重新评估。
+7. **速度模式不是已确认配置。** 位置模式 + 梯形轨迹已验证 2 turn/s；速度模式沿用位置模式的 `vel_gain`/积分时，目标贴近 `vel_limit` 会因积分饱和超调触发 `OVERSPEED`。事件记录和正确做法见 **§9.3**。
 
 ---
 
@@ -420,6 +421,7 @@ odrv0.clear_errors()
 6. **不要修改 `report/*.tex`、`analysis/`、`output/`**，除非用户明确要求；这些是本地资料/用户工作。
 7. **改配置后必须 `save_configuration()` 并重启验证**；涉及电流/电压/制动电阻的改动，先在低能量条件下测试。
 8. **报告时给出完整命令、实际读数和错误码**，不要只说“应该可以”。
+9. **进入闭环或切换控制模式前，先把 `input_pos` 同步到 `encoder.pos_estimate`，并清零 `input_vel`/`input_torque`。** 禁止用上一次测试的残留目标直接使能；速度模式未整定时不要用来验证 2 turn/s，见 §9.3。
 
 ---
 
@@ -715,6 +717,117 @@ odrv0.axis0.controller.input_pos = pos + 1.0
 
 ---
 
+## 9.3 实机事件：速度模式 2 turn/s 触发 OVERSPEED（2026-12-08）
+
+> **状态：已恢复。** 根因是速度模式沿用位置模式的增益，并且目标速度贴着 `vel_limit` 运行；不是编码器、电源或硬件故障。
+
+### 现象
+
+在新 GUI 的“速度控制”页把目标设为 **2 turn/s** 后，电机断使能，界面报错。抓到的锁存值：
+
+| 字段 | 原始值 | 解码 |
+|---|---|---|
+| `axis0.error` | `576`（`0x240`） | `MOTOR_FAILED` + `CONTROLLER_FAILED`（汇总位） |
+| `axis0.controller.error` | `1` | **`OVERSPEED`（根因）** |
+| `axis0.motor.error` | `4563402752`（`0x110000000`） | bit 28 `UNKNOWN_TORQUE` + bit 32 `UNKNOWN_VOLTAGE_COMMAND`（断使能后的级联位） |
+| `vbus_voltage` | `11.94 V` | 正常，无欠压 |
+| `FET 温度` | `29.9 °C` | 正常，无过温 |
+| `Iq_setpoint` | `-1.0 A` | 电流限制已打满 |
+
+### 当时的配置
+
+```text
+control_mode        = 2（VELOCITY_CONTROL）
+input_mode          = 1（PASSTHROUGH）
+input_vel           = 2.0 turn/s
+vel_limit           = 2.0 turn/s
+vel_limit_tolerance = 1.2
+current_lim         = 1.0 A
+pos_gain            = 280
+vel_gain            = 0.005
+vel_integrator_gain = 0.001
+```
+
+### 根因
+
+- 固件的超速判据是**实际速度**：
+  ```text
+  |vel_estimate| > vel_limit × vel_limit_tolerance
+  = 2.0 × 1.2 = 2.4 turn/s
+  ```
+- 速度模式直接使用 `vel_gain` / `vel_integrator_gain`。这两个值是按位置模式整定的，`vel_gain=0.005` 对纯速度环偏软，更容易出现积分饱和；`Iq_setpoint` 已经打到 `-1.0 A`，说明速度环在持续加电流。实际转速一旦冲过 2.4 turn/s 就触发 `OVERSPEED`。
+- 目标速度正好等于 `vel_limit`，只留下 20% 的超调余量。速度模式直通输入没有梯形轨迹限制，任何超调都会直接撞上保护阈值。
+- 之前 §9.2 的“2 turn/s、1 圈”成功记录用的是**位置模式 + 梯形轨迹**：轨迹发生器把速度限制在 2.0 turn/s，实际峰值约 1.74 turn/s，所以不会触发。两者不是同一种控制路径。
+
+### 已执行的恢复
+
+轴已恢复为空闲的位置模式，**没有再次让电机运动**：
+
+```python
+odrv0.clear_errors()
+odrv0.axis0.controller.input_pos = odrv0.axis0.encoder.pos_estimate  # 22.78565979
+odrv0.axis0.controller.input_vel = 0
+odrv0.axis0.controller.input_torque = 0
+odrv0.axis0.controller.config.control_mode = 3   # POSITION_CONTROL
+odrv0.axis0.controller.config.input_mode = 5     # TRAP_TRAJ
+```
+
+恢复后读数：
+
+```text
+axis0.error          0
+motor/encoder/controller error 0
+current_state        1（空闲）
+encoder.is_ready     True
+input_pos            22.78565979 turn（与 pos_estimate 一致）
+current_lim          1.0 A
+trap_traj.vel_limit  0.2
+```
+
+这次恢复只改了 RAM，没有 `save_configuration()`；Flash 中仍是 §9.2 的确认基线。重启后 `encoder.is_ready` 会变回 `False`，需要重新做编码器偏置校准。
+
+### GUI 已加入的保护
+
+- 总览页“进入闭环”现在会先把 `input_pos` 同步到当前位置，并把 `input_vel`、`input_torque` 清零，再写 `requested_state=8`。避免上一次测试的残留目标在使能瞬间造成跳变或高速自转。
+- 错误面板增加“清除错误”，调用 0.5.6 的顶层 `clear_errors()`；`OVERSPEED` 是锁存错误，不清除无法再次使能。
+- 速度模式拒绝大于 `vel_limit × 0.8` 的目标，并提示速度增益是按位置模式整定的。要跑 2 turn/s 时，应改用位置模式 + 梯形轨迹。
+- 错误解码把 `MOTOR_FAILED` / `CONTROLLER_FAILED` 标为汇总位，把 `UNKNOWN_TORQUE` / `UNKNOWN_VOLTAGE_COMMAND` 标为断使能后的常见级联位，避免把伴随位误判成多个硬件故障。
+
+### 正确复现 2 turn/s
+
+使用位置模式和梯形轨迹，先确认轴空闲、编码器就绪：
+
+```python
+odrv0.clear_errors()
+odrv0.axis0.controller.config.control_mode = 3
+odrv0.axis0.controller.config.input_mode = 5
+odrv0.axis0.controller.config.vel_limit = 2.0
+odrv0.axis0.trap_traj.config.vel_limit = 2.0
+odrv0.axis0.trap_traj.config.accel_limit = 2.0
+odrv0.axis0.trap_traj.config.decel_limit = 2.0
+odrv0.axis0.motor.config.current_lim = 1.0
+
+pos = odrv0.axis0.encoder.pos_estimate
+odrv0.axis0.controller.input_pos = pos      # 先锁在当前位置
+odrv0.axis0.requested_state = AXIS_STATE_CLOSED_LOOP_CONTROL
+
+# 等待进入闭环后，再发 1 圈往返目标：
+odrv0.axis0.controller.input_pos = pos - 1.0
+# 等待到位后再：
+odrv0.axis0.controller.input_pos = pos
+```
+
+按 §9.2 的实测，预期实际峰值约 **1.74 turn/s**、`Iq` 最大约 **0.90 A**、无错误。不要在未同步 `input_pos` 的情况下直接使能，否则电机可能会追赶一个很久以前的目标。
+
+### 不要做
+
+- 不要用速度模式（`control_mode=2`）直接验证 2 turn/s；当前 `vel_gain` / 积分没有为速度环整定。
+- 不要把目标速度设成等于或接近 `vel_limit`；至少留 20% 余量，当前 GUI 限制为 80%。
+- 不要为了跑高速而提高 `vel_limit`、关闭 `enable_overspeed_error` 或加大 `current_lim` 来掩盖超调。
+- 如果要整定速度模式，从 0.05–0.2 turn/s 开始，空载、低电流、每次只改一个增益，并同时观察实际速度和 `Iq`。
+
+---
+
 ## 10. 提交规范
 
 - 每完成一段独立工作（注释、构建配置、修复、文档、测试脚本等）就提交一次 commit。
@@ -765,4 +878,5 @@ odrv0.axis0.controller.input_pos = pos + 1.0
 - [ ] 10 A / 15 A 连续运行下的电机和驱动温度
 - [ ] 最高可用转速（受编码器、机械、母线电压限制）
 - [ ] 是否需要把 `encoder.config.bandwidth` 从默认值提高到 2000–3000
+- [ ] 速度模式（`control_mode=2`）下 X2212 的可用 `vel_gain` / `vel_integrator_gain` 和最大安全速度；目前只有位置模式 + 梯形轨迹的 2 turn/s 验证记录，见 §9.3
 
