@@ -114,7 +114,7 @@ const CalibrationModal = ({ isOpen, onClose, calibration, title = 'Calibration' 
 
             {finished && !result.ok && (
               <Alert status="error" borderRadius="md" bg="red.50" flexDirection="column" alignItems="start">
-                <HStack><AlertIcon /><Text fontWeight="semibold">Errors detected:</Text></HStack>
+                <HStack><AlertIcon /><Text fontWeight="semibold">检测到错误：</Text></HStack>
                 <VStack align="stretch" spacing={1} mt={2} w="100%">
                   {result.errors.map((e) => (
                     <HStack key={e.flag}>
@@ -129,16 +129,16 @@ const CalibrationModal = ({ isOpen, onClose, calibration, title = 'Calibration' 
         </ModalBody>
         <ModalFooter>
           {isCalibrating ? (
-            <Button variant="outline" colorScheme="red" onClick={handleClose}>Cancel</Button>
+            <Button variant="outline" colorScheme="red" onClick={handleClose}>取消</Button>
           ) : (
             <HStack>
               {finished && result.ok && resultFields.length > 0 && (
-                <Button colorScheme="teal" onClick={handleSave} isLoading={saving} loadingText="Saving…" isDisabled={saved}>
-                  {saved ? 'Saved ✓' : 'Set Pre-Calibrated & Save'}
+                <Button colorScheme="steel" onClick={handleSave} isLoading={saving} loadingText="保存中…" isDisabled={saved}>
+                  {saved ? '已保存 ✓' : '设为已校准并保存'}
                 </Button>
               )}
               <Button variant={finished && result.ok && resultFields.length > 0 ? 'ghost' : 'solid'} colorScheme="gray" onClick={handleClose}>
-                {saved ? 'Close' : 'Done'}
+                {saved ? '关闭' : '完成'}
               </Button>
             </HStack>
           )}

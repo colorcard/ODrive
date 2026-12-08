@@ -122,7 +122,7 @@ const ApplyConfigStep = ({ wizard }) => {
                 </Text>
                 <HStack justify="center" mt={4}>
                   <FormLabel htmlFor="only-changed" mb="0" color="industrial.600" fontSize="sm">仅更改项</FormLabel>
-                  <Checkbox id="only-changed" isChecked={onlyChanged} onChange={(e) => setOnlyChanged(e.target.checked)} colorScheme="blue" />
+                  <Checkbox id="only-changed" isChecked={onlyChanged} onChange={(e) => setOnlyChanged(e.target.checked)} colorScheme="steel" />
                 </HStack>
               </Box>
             ) : (
@@ -185,7 +185,7 @@ const ApplyConfigStep = ({ wizard }) => {
 
                 <VStack spacing={2} w="100%" maxW="400px" mx="auto">
                   <Button
-                    colorScheme="blue"
+                    colorScheme="steel"
                     size="lg"
                     w="100%"
                     h="56px"

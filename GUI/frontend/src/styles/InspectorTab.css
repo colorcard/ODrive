@@ -3,22 +3,22 @@
 }
 
 .inspector-tab .chakra-tabs__tablist {
-  border-bottom: 2px solid #cfdae7;
+  border-bottom: 2px solid #c3d1df;
 }
 
 .inspector-tab .chakra-tabs__tab {
-  color: #567592;
+  color: #52718e;
   border-bottom: 2px solid transparent;
   transition: all 0.2s ease;
 }
 
 .inspector-tab .chakra-tabs__tab:hover {
-  color: #29445a;
-  border-bottom-color: #8bb2d3;
+  color: #283f53;
+  border-bottom-color: #7faacb;
 }
 
 .inspector-tab .chakra-tabs__tab[aria-selected='true'] {
-  color: #2d567a;
+  color: #2a5678;
   border-bottom-color: #d97706;
   background: rgba(61, 111, 156, 0.06);
 }
@@ -33,7 +33,7 @@
 }
 
 .inspector-tab .command-history-entry:hover {
-  border-left-color: #3d6f9c;
+  border-left-color: #376d96;
   background: rgba(61, 111, 156, 0.05);
 }
 
@@ -43,7 +43,7 @@
 
 .inspector-tab .property-path {
   font-family: 'IBM Plex Mono', 'JetBrains Mono', 'SFMono-Regular', Menlo, monospace;
-  color: #2d567a;
+  color: #2a5678;
 }
 
 .inspector-tab .property-value {

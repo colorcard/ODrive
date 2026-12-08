@@ -275,7 +275,7 @@ const PropertyTree = ({ propertyTree, searchTerm = '', isConnected, serial, upda
           <Text fontWeight="bold" color="blue.300" fontSize="sm">
             {isExpanded(sectionKey) ? '▼' : '▶'} {name}
           </Text>
-          <Badge colorScheme="purple" variant="outline" fontSize="0.6rem">
+          <Badge colorScheme="steel" variant="outline" fontSize="0.6rem">
             {count}
           </Badge>
         </HStack>

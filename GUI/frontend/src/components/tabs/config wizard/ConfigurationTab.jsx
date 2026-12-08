@@ -118,7 +118,7 @@ const ConfigurationTab = () => {
           {wizard.loading && (
             <VStack spacing={2} w="100%" maxW="400px">
               <HStack spacing={2}><Spinner size="sm" color="steel.500" /><Text color="steel.600" fontSize="sm">正在从 ODrive 读取配置…</Text></HStack>
-              <Progress isIndeterminate colorScheme="blue" size="sm" borderRadius="md" w="100%" />
+              <Progress isIndeterminate colorScheme="steel" size="sm" borderRadius="md" w="100%" />
             </VStack>
           )}
 
@@ -155,7 +155,7 @@ const ConfigurationTab = () => {
               <Button colorScheme="red" variant="outline" size="md" onClick={onEraseOpen} isDisabled={!wizard.isConnected} leftIcon={<Trash2 size={16} />}>
                 擦除配置
               </Button>
-              <Button colorScheme="green" variant="outline" size="md" onClick={wizard.pullConfig} isDisabled={!wizard.isConnected} isLoading={wizard.loading} loadingText="读取中…" leftIcon={!wizard.loading ? <DownloadCloud size={16} /> : undefined}>
+              <Button colorScheme="steel" variant="outline" size="md" onClick={wizard.pullConfig} isDisabled={!wizard.isConnected} isLoading={wizard.loading} loadingText="读取中…" leftIcon={!wizard.loading ? <DownloadCloud size={16} /> : undefined}>
                 读取当前配置
               </Button>
               <Button colorScheme="steel" variant="outline" size="md" onClick={() => setStepIndex(STEPS.length - 1)} isDisabled={!wizard.isConnected} leftIcon={<ClipboardList size={16} />}>
@@ -163,7 +163,7 @@ const ConfigurationTab = () => {
               </Button>
               <Button colorScheme="steel" size="md" onClick={handleApplySave} isDisabled={!wizard.isConnected || wizard.changes.length === 0} isLoading={applying} loadingText="应用中…" leftIcon={<Save size={16} />}>
                 应用并保存
-                {wizard.changes.length > 0 && <Badge ml={2} colorScheme="teal">{wizard.changes.length}</Badge>}
+                {wizard.changes.length > 0 && <Badge ml={2} colorScheme="steel">{wizard.changes.length}</Badge>}
               </Button>
             </HStack>
           )}

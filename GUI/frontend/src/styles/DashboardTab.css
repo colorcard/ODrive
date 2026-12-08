@@ -9,11 +9,11 @@
 
 .dashboard-tab .chakra-card:hover {
   box-shadow: 0 4px 18px rgba(16, 34, 49, 0.09);
-  border-color: #a9bdd2;
+  border-color: #9fb4c9;
 }
 
 .dashboard-tab .chakra-progress__track {
-  background: #e8eef5;
+  background: #e4ecf4;
 }
 
 .dashboard-tab .telemetry-value {
@@ -31,12 +31,12 @@
 }
 
 .dashboard-tab .status-indicator.connected {
-  background: #1f7a4d;
+  background: #246647;
   box-shadow: 0 0 0 3px rgba(31, 122, 77, 0.15);
 }
 
 .dashboard-tab .status-indicator.disconnected {
-  background: #c0392b;
+  background: #b83a2f;
   box-shadow: 0 0 0 3px rgba(192, 57, 43, 0.12);
 }
 

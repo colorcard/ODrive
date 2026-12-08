@@ -50,14 +50,14 @@ const ConfirmationModal = ({
           </Box>
           {targetAxis === 'both' && (
             <Alert status="warning" borderRadius="md" bg="orange.50" fontSize="sm">
-              <AlertIcon /> Writing to both axes. Make sure a motor and encoder are connected to Axis 0 and Axis 1; applying to an unconnected axis can leave it misconfigured.
+              <AlertIcon /> 正在写入双轴。请确认 Axis 0 和 Axis 1 都连接了电机和编码器；向未连接的轴写入可能使其配置异常。
             </Alert>
           )}
         </VStack>
       </ModalBody>
       <ModalFooter>
-        <Button variant="ghost" mr={3} onClick={onClose}>Cancel</Button>
-        <Button colorScheme="blue" onClick={onConfirm} isLoading={isLoading} loadingText="Processing…">
+        <Button variant="ghost" mr={3} onClick={onClose}>取消</Button>
+        <Button colorScheme="steel" onClick={onConfirm} isLoading={isLoading} loadingText="处理中…">
           {confirmText}
         </Button>
       </ModalFooter>

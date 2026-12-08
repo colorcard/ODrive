@@ -278,10 +278,10 @@ const DashboardTab = ({ isActive = true }) => {
                     </StatNumber>
                     <StatHelpText color="industrial.500">
                       <HStack spacing={1} mt={1}>
-                        <Badge colorScheme={currentErrors.controller_error ? 'purple' : 'green'} fontSize="2xs">
+                        <Badge colorScheme={currentErrors.controller_error ? 'red' : 'green'} fontSize="2xs">
                           控制器：{currentErrors.controller_error ? `0x${currentErrors.controller_error.toString(16).toUpperCase()}` : '正常'}
                         </Badge>
-                        <Badge colorScheme={currentErrors.sensorless_error ? 'blue' : 'green'} fontSize="2xs">
+                        <Badge colorScheme={currentErrors.sensorless_error ? 'orange' : 'green'} fontSize="2xs">
                           无感：{currentErrors.sensorless_error ? `0x${currentErrors.sensorless_error.toString(16).toUpperCase()}` : '正常'}
                         </Badge>
                       </HStack>
@@ -310,8 +310,8 @@ const DashboardTab = ({ isActive = true }) => {
                     {renderErrorCard('轴错误', currentErrors.axis_error, 'axis', 'red')}
                     {renderErrorCard('电机错误', currentErrors.motor_error, 'motor', 'orange')}
                     {renderErrorCard('编码器错误', currentErrors.encoder_error, 'encoder', 'yellow')}
-                    {renderErrorCard('控制器错误', currentErrors.controller_error, 'controller', 'purple')}
-                    {renderErrorCard('无感估计错误', currentErrors.sensorless_error, 'sensorless', 'blue')}
+                    {renderErrorCard('控制器错误', currentErrors.controller_error, 'controller', 'red')}
+                    {renderErrorCard('无感估计错误', currentErrors.sensorless_error, 'sensorless', 'orange')}
                   </VStack>
                 </CardBody>
               </Card>

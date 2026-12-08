@@ -4,7 +4,7 @@
   line-height: 1.5;
   font-weight: 400;
   color: #102231;
-  background-color: #f4f7fa;
+  background-color: #e9eff6;
   color-scheme: light;
   font-synthesis: none;
   text-rendering: optimizeLegibility;
@@ -14,7 +14,7 @@
 
 a {
   font-weight: 500;
-  color: #2d567a;
+  color: #2a5678;
   text-decoration: inherit;
 }
 
@@ -27,10 +27,10 @@ body {
   min-width: 320px;
   min-height: 100vh;
   color: #102231;
-  background-color: #f4f7fa;
+  background-color: #e9eff6;
   background-image:
-    linear-gradient(rgba(16, 34, 49, 0.035) 1px, transparent 1px),
-    linear-gradient(90deg, rgba(16, 34, 49, 0.035) 1px, transparent 1px);
+    linear-gradient(rgba(16, 34, 49, 0.045) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(16, 34, 49, 0.045) 1px, transparent 1px);
   background-size: 24px 24px;
 }
 
@@ -60,7 +60,7 @@ button {
 
 button:focus,
 button:focus-visible {
-  outline: 2px solid #3d6f9c;
+  outline: 2px solid #376d96;
   outline-offset: 2px;
 }
 
@@ -80,15 +80,15 @@ button:focus-visible {
 }
 
 ::-webkit-scrollbar-track {
-  background: #e8eef5;
+  background: #e4ecf4;
 }
 
 ::-webkit-scrollbar-thumb {
-  background: #a9bdd2;
-  border: 2px solid #e8eef5;
+  background: #9fb4c9;
+  border: 2px solid #e4ecf4;
   border-radius: 6px;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: #7e99b3;
+  background: #7895b1;
 }

@@ -29,7 +29,7 @@ const QuitAppButton = () => {
 
   return (
     <>
-      <Button size="sm" colorScheme="red" variant="solid" onClick={onOpen}>
+      <Button size="sm" colorScheme="red" variant="outline" onClick={onOpen}>
         退出程序
       </Button>
 

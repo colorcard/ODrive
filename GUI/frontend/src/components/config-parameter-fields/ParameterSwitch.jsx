@@ -16,7 +16,7 @@ const ParameterSwitch = ({
       isChecked={Boolean(value)}
       isDisabled={isDisabled}
       onChange={(e) => onChange(e.target.checked)}
-      colorScheme="teal"
+      colorScheme="green"
     />
     {onRefresh && (
       <Tooltip label="Read current value from device">

@@ -67,7 +67,7 @@ const ParameterField = ({ field, fwLine, value, known, edited, onChange, onRefre
               <Icon as={InfoOutlineIcon} color="industrial.500" boxSize={3} />
             </Tooltip>
           )}
-          {edited && <Badge colorScheme="teal" fontSize="0.55rem">已修改</Badge>}
+          {edited && <Badge colorScheme="safety" fontSize="0.55rem">已修改</Badge>}
           {!known && !edited && <Badge colorScheme="yellow" fontSize="0.55rem">未知</Badge>}
         </HStack>
         <Text fontSize="0.65rem" color="industrial.500" fontFamily="mono" noOfLines={1}>{path}</Text>

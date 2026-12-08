@@ -92,7 +92,8 @@ const MotorControls = ({ currentState, hasErrors = false, variant = 'basic', com
               label="关闭电机"
               caption="空闲"
               tip={isIdle ? '已处于空闲状态' : '返回空闲状态'}
-              colorScheme="orange"
+              colorScheme="red"
+              variant="outline"
               compact={compact}
               onClick={disable}
               isDisabled={isIdle}
@@ -107,7 +108,7 @@ const MotorControls = ({ currentState, hasErrors = false, variant = 'basic', com
             label="完整校准"
             caption="电机 + 编码器"
             tip={hasErrors ? '请先清除错误' : '完整电机 + 编码器校准'}
-            colorScheme="blue"
+            colorScheme="steel"
             compact={compact}
             onClick={() => startCal('full')}
             isDisabled={calDisabled}
@@ -118,7 +119,7 @@ const MotorControls = ({ currentState, hasErrors = false, variant = 'basic', com
                 label="电机校准"
                 caption="电阻与电感"
                 tip="测量电机相电阻与相电感"
-                colorScheme="blue"
+                colorScheme="steel"
                 variant="outline"
                 compact={compact}
                 onClick={() => startCal('motor')}
@@ -128,7 +129,7 @@ const MotorControls = ({ currentState, hasErrors = false, variant = 'basic', com
                 label="霍尔极性"
                 caption="霍尔传感器"
                 tip="校准霍尔传感器极性"
-                colorScheme="purple"
+                colorScheme="steel"
                 variant="outline"
                 compact={compact}
                 onClick={() => startCal('hall_polarity')}
@@ -138,7 +139,7 @@ const MotorControls = ({ currentState, hasErrors = false, variant = 'basic', com
                 label="编码器偏置"
                 caption="偏置校准"
                 tip="校准编码器与电角度偏置"
-                colorScheme="purple"
+                colorScheme="steel"
                 variant="outline"
                 compact={compact}
                 onClick={() => startCal('encoder_offset')}
@@ -148,7 +149,7 @@ const MotorControls = ({ currentState, hasErrors = false, variant = 'basic', com
                 label="Index 搜索"
                 caption="编码器 Index"
                 tip="搜索编码器 Index 脉冲"
-                colorScheme="purple"
+                colorScheme="steel"
                 variant="outline"
                 compact={compact}
                 onClick={() => startCal('encoder_index')}
@@ -176,7 +177,8 @@ const MotorControls = ({ currentState, hasErrors = false, variant = 'basic', com
               label="保存并重启"
               caption="写入 NVM"
               tip="两轴回到空闲，保存配置并重启"
-              colorScheme="teal"
+              colorScheme="steel"
+              variant="outline"
               compact={compact}
               onClick={saveAndReboot}
             />

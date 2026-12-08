@@ -52,7 +52,7 @@ const CommandList = ({
         {enableEditing && (
           <Tooltip label={isDisabled ? 'Enable command' : 'Disable command'}>
             <span>
-              <Checkbox isChecked={!isDisabled} onChange={() => onCommandToggle(index)} colorScheme="teal" />
+              <Checkbox isChecked={!isDisabled} onChange={() => onCommandToggle(index)} colorScheme="steel" />
             </span>
           </Tooltip>
         )}
@@ -116,7 +116,7 @@ const CommandList = ({
   return (
     <VStack spacing={2} align="stretch">
       {enableEditing && (
-        <Button size="sm" variant="outline" colorScheme="blue" onClick={onAddCustomCommand} leftIcon={<EditIcon />} mb={2}>
+        <Button size="sm" variant="outline" colorScheme="steel" onClick={onAddCustomCommand} leftIcon={<EditIcon />} mb={2}>
           Add Custom Command
         </Button>
       )}

@@ -164,7 +164,7 @@ const PropertyItem = memo(
             {isChartable && (
               <Checkbox
                 size="md"
-                colorScheme="blue"
+                colorScheme="steel"
                 isChecked={isCharted}
                 onChange={() => onToggleChart(displayPath)}
               />
@@ -173,7 +173,7 @@ const PropertyItem = memo(
               {isWritable ? 'RW' : 'RO'}
             </Badge>
             <Tooltip label={prop.valueType || typeInfo.display} placement="top" openDelay={400}>
-              <Badge fontSize="0.6rem" colorScheme="blue" variant="outline">
+              <Badge fontSize="0.6rem" colorScheme="steel" variant="outline">
                 {typeInfo.display}
               </Badge>
             </Tooltip>
@@ -195,7 +195,7 @@ const PropertyItem = memo(
                     size="sm"
                     isChecked={editValue === 'true'}
                     onChange={(e) => setEditValue(e.target.checked ? 'true' : 'false')}
-                    colorScheme="blue"
+                    colorScheme="steel"
                   />
                 ) : hasSelect ? (
                   <Select
@@ -294,7 +294,7 @@ const PropertyItem = memo(
               step={slider.step}
               onChange={setSliderValue}
               onChangeEnd={commitSlider}
-              colorScheme="blue"
+              colorScheme="steel"
               flex="1"
             >
               <SliderTrack bg="industrial.200"><SliderFilledTrack bg="blue.400" /></SliderTrack>

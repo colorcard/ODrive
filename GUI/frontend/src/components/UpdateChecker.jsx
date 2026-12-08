@@ -96,7 +96,7 @@ const UpdateChecker = () => {
   return (
     <>
       {updateAvailable ? (
-        <Button size="sm" colorScheme="green" variant="solid" onClick={onOpen}>
+        <Button size="sm" colorScheme="steel" variant="solid" onClick={onOpen}>
           发现新版本
         </Button>
       ) : (
@@ -131,7 +131,7 @@ const UpdateChecker = () => {
             <Button variant="ghost" mr={3} onClick={onClose}>稍后</Button>
             {release?.html_url && (
               <Link href={release.html_url} isExternal _hover={{ textDecoration: 'none' }}>
-                <Button colorScheme="green">打开发布页</Button>
+                <Button colorScheme="steel">打开发布页</Button>
               </Link>
             )}
           </ModalFooter>

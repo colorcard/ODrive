@@ -254,7 +254,7 @@ const PresetsTab = () => {
               <Search size={16} color="gray" />
               <Input placeholder="Search presets..." value={search} onChange={(e) => setSearch(e.target.value)} size="sm" bg="industrial.50" borderColor="industrial.200" />
             </HStack>
-            <Button size="sm" leftIcon={<Plus size={14} />} colorScheme="green" onClick={onCreateOpen} isDisabled={!isConnected}>
+            <Button size="sm" leftIcon={<Plus size={14} />} colorScheme="steel" onClick={onCreateOpen} isDisabled={!isConnected}>
               Save Current Config
             </Button>
             <Button size="sm" leftIcon={<Download size={14} />} variant="outline" onClick={() => fileRef.current?.click()}>
@@ -300,7 +300,7 @@ const PresetsTab = () => {
                       <Tr key={r.path}>
                         <Td>{r.name}</Td>
                         <Td><Code fontSize="xs">{String(r.current ?? '—')}</Code></Td>
-                        <Td><Code fontSize="xs" colorScheme="teal">{String(r.preset)}</Code></Td>
+                        <Td><Code fontSize="xs" colorScheme="steel">{String(r.preset)}</Code></Td>
                       </Tr>
                     ))}
                   </Tbody>
@@ -345,12 +345,12 @@ const PresetsTab = () => {
                         </Text>
                         <Text fontSize="0.65rem" color="industrial.500">{Object.keys(preset.values).length} parameters</Text>
                         <HStack spacing={1} pt={1}>
-                          <Button flex="1" size="sm" colorScheme="green" leftIcon={<Save size={14} />}
+                          <Button flex="1" size="sm" colorScheme="steel" leftIcon={<Save size={14} />}
                             onClick={() => applyPreset(preset)} isDisabled={!isConnected || (preset.fwLine && preset.fwLine !== fwLine)} isLoading={busy}
                             title={preset.fwLine && preset.fwLine !== fwLine ? `Saved on 0.${preset.fwLine}.x — incompatible with this 0.${fwLine}.x device` : isConnected ? 'Apply & save this preset to the device' : 'Connect to a device first'}>
                             Apply
                           </Button>
-                          <Button size="sm" colorScheme="blue" variant="outline" leftIcon={<GitCompare size={14} />}
+                          <Button size="sm" colorScheme="steel" variant="outline" leftIcon={<GitCompare size={14} />}
                             onClick={() => { setSelected(preset.name); comparePreset(preset) }} isDisabled={!isConnected} title="Compare with device">
                             Compare
                           </Button>
@@ -399,7 +399,7 @@ const PresetsTab = () => {
           </ModalBody>
           <ModalFooter>
             <Button variant="ghost" mr={3} onClick={onCreateClose}>Cancel</Button>
-            <Button colorScheme="green" onClick={saveCurrent} isLoading={busy} isDisabled={!newName.trim()}>Save Preset</Button>
+            <Button colorScheme="steel" onClick={saveCurrent} isLoading={busy} isDisabled={!newName.trim()}>Save Preset</Button>
           </ModalFooter>
         </ModalContent>
       </Modal>
@@ -447,7 +447,7 @@ const PresetsTab = () => {
           </ModalBody>
           <ModalFooter>
             <Button variant="ghost" mr={3} onClick={onFwClose}>Cancel</Button>
-            <Button colorScheme="green" onClick={confirmFwApply} isLoading={busy}>Apply Anyway</Button>
+            <Button colorScheme="steel" onClick={confirmFwApply} isLoading={busy}>Apply Anyway</Button>
           </ModalFooter>
         </ModalContent>
       </Modal>
