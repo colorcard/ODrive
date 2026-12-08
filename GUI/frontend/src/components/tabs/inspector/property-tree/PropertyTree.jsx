@@ -260,14 +260,14 @@ const PropertyTree = ({ propertyTree, searchTerm = '', isConnected, serial, upda
 
   const renderSectionHeader = ({ name, sectionKey, count, description }) => (
     <Box
-      bg="gray.700"
+      bg="industrial.50"
       borderRadius="md"
       p={2}
       border="1px solid"
-      borderColor="gray.600"
+      borderColor="industrial.200"
       cursor="pointer"
       onClick={() => toggleSection(sectionKey)}
-      _hover={{ bg: 'gray.650' }}
+      _hover={{ bg: 'industrial.100' }}
       transition="background 0.15s"
     >
       <HStack justify="space-between">
@@ -281,7 +281,7 @@ const PropertyTree = ({ propertyTree, searchTerm = '', isConnected, serial, upda
         </HStack>
       </HStack>
       {isExpanded(sectionKey) && description && (
-        <Text fontSize="xs" color="gray.400" mt={1}>{description}</Text>
+        <Text fontSize="xs" color="industrial.500" mt={1}>{description}</Text>
       )}
     </Box>
   )
@@ -316,40 +316,40 @@ const PropertyTree = ({ propertyTree, searchTerm = '', isConnected, serial, upda
   return (
     <Box h="100%" display="flex" flexDirection="column">
       {/* Search */}
-      <Card bg="gray.800" variant="elevated" flexShrink={0} mb={3}>
+      <Card bg="white" variant="elevated" flexShrink={0} mb={3}>
         <CardBody py={2}>
           <HStack spacing={2}>
-            <SearchIcon color="gray.400" boxSize={4} />
+            <SearchIcon color="industrial.500" boxSize={4} />
             <Input
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="Search properties..."
-              bg="gray.700"
+              placeholder="搜索参数…"
+              bg="industrial.50"
               border="1px solid"
-              borderColor="gray.600"
-              color="white"
+              borderColor="industrial.200"
+              color="industrial.900"
               size="sm"
               flex="1"
             />
             {search && (
-              <Button size="xs" onClick={() => setSearch('')}>Clear</Button>
+              <Button size="xs" onClick={() => setSearch('')}>清除</Button>
             )}
           </HStack>
         </CardBody>
       </Card>
 
       {/* Tree */}
-      <Card bg="gray.800" variant="elevated" flex="1" minH="0" display="flex" flexDirection="column" overflow="hidden">
+      <Card bg="white" variant="elevated" flex="1" minH="0" display="flex" flexDirection="column" overflow="hidden">
         <CardHeader py={2} flexShrink={0}>
           <HStack justify="space-between">
-            <Heading size="sm" color="white">ODrive Properties</Heading>
+            <Heading size="sm" color="industrial.900">ODrive 参数</Heading>
             <HStack spacing={2}>
-              <Badge colorScheme="green" fontSize="0.6rem">{loadedCount} loaded</Badge>
-              <Tooltip label="Refresh visible values">
+              <Badge colorScheme="green" fontSize="0.6rem">{loadedCount} 已加载</Badge>
+              <Tooltip label="刷新当前值">
                 <IconButton
                   size="xs"
                   variant="ghost"
-                  aria-label="Refresh visible"
+                  aria-label="刷新当前值"
                   icon={<RepeatIcon />}
                   onClick={handleRefreshVisible}
                   isDisabled={!isConnected}
@@ -364,15 +364,15 @@ const PropertyTree = ({ propertyTree, searchTerm = '', isConnected, serial, upda
               {/* Favourites */}
               <Box>
                 {renderSectionHeader({
-                  name: 'Favourites',
+                  name: '收藏',
                   sectionKey: 'favourites',
                   count: favouritePaths.length,
-                  description: 'Your starred properties',
+                  description: '已收藏的参数',
                 })}
                 {isExpanded('favourites') && (
                   <VStack spacing={1} align="stretch" pl={2} mt={1}>
                     {favouritePaths.length === 0 ? (
-                      <Text fontSize="xs" color="gray.500" px={2} py={1}>No favourites yet — star a property to pin it here.</Text>
+                      <Text fontSize="xs" color="industrial.500" px={2} py={1}>还没有收藏。点击参数旁的星标即可固定到这里。</Text>
                     ) : (
                       favouritePaths.map((p) => (pathIndex[p] ? renderItem(pathIndex[p]) : null))
                     )}
@@ -394,7 +394,7 @@ const PropertyTree = ({ propertyTree, searchTerm = '', isConnected, serial, upda
               ))}
 
               {Object.keys(filteredTree).length === 0 && (
-                <Text fontSize="sm" color="gray.500" px={2} py={4} textAlign="center">
+                <Text fontSize="sm" color="industrial.500" px={2} py={4} textAlign="center">
                   No properties match “{debouncedSearch}”.
                 </Text>
               )}

@@ -54,7 +54,7 @@ const CalibrationModal = ({ isOpen, onClose, calibration, title = 'Calibration' 
   return (
     <Modal isOpen={isOpen} onClose={handleClose} closeOnOverlayClick={!isCalibrating} isCentered size="md">
       <ModalOverlay />
-      <ModalContent bg="gray.800">
+      <ModalContent bg="white">
         <ModalHeader color="odrive.300">
           {finished ? (result.ok ? 'Calibration Complete' : 'Calibration Finished with Issues') : `${title} in Progress`}
         </ModalHeader>
@@ -72,7 +72,7 @@ const CalibrationModal = ({ isOpen, onClose, calibration, title = 'Calibration' 
               {isCalibrating && (
                 <HStack>
                   <Spinner size="sm" />
-                  <Text color="gray.300">{phase || 'Working…'}</Text>
+                  <Text color="industrial.600">{phase || 'Working…'}</Text>
                 </HStack>
               )}
             </VStack>
@@ -91,7 +91,7 @@ const CalibrationModal = ({ isOpen, onClose, calibration, title = 'Calibration' 
             {finished && result.ok && resultFields.length > 0 && (
               <Box>
                 <Divider mb={3} />
-                <Text fontWeight="semibold" color="white" mb={2}>Measured Values</Text>
+                <Text fontWeight="semibold" color="industrial.900" mb={2}>Measured Values</Text>
                 <VStack align="stretch" spacing={2}>
                   {resultFields.map((f) => (
                     <HStack key={f.path} justify="space-between">
@@ -105,7 +105,7 @@ const CalibrationModal = ({ isOpen, onClose, calibration, title = 'Calibration' 
                     </HStack>
                   ))}
                 </VStack>
-                <Text fontSize="xs" color="gray.500" mt={2}>
+                <Text fontSize="xs" color="industrial.500" mt={2}>
                   Saving stores these values, sets <b>pre_calibrated</b> so the axis skips this calibration on
                   startup, and writes to non-volatile memory.
                 </Text>
@@ -113,7 +113,7 @@ const CalibrationModal = ({ isOpen, onClose, calibration, title = 'Calibration' 
             )}
 
             {finished && !result.ok && (
-              <Alert status="error" borderRadius="md" bg="red.900" flexDirection="column" alignItems="start">
+              <Alert status="error" borderRadius="md" bg="red.50" flexDirection="column" alignItems="start">
                 <HStack><AlertIcon /><Text fontWeight="semibold">Errors detected:</Text></HStack>
                 <VStack align="stretch" spacing={1} mt={2} w="100%">
                   {result.errors.map((e) => (

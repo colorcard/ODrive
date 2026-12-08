@@ -32,7 +32,7 @@ const ActionButton = ({ label, caption, tip, compact = false, ...props }) => {
 
 /** A small uppercase section heading above a group of buttons. */
 const SectionLabel = ({ children }) => (
-  <Text fontSize="2xs" fontWeight="bold" letterSpacing="wider" textTransform="uppercase" color="gray.500">
+  <Text fontSize="2xs" fontWeight="bold" letterSpacing="wider" textTransform="uppercase" color="industrial.500">
     {children}
   </Text>
 )
@@ -54,7 +54,7 @@ const MotorControls = ({ currentState, hasErrors = false, variant = 'basic', com
   const { enable, disable, clearErrors, saveAndReboot } = useMotorControl()
   const calibration = useCalibration()
   const { isOpen, onOpen, onClose } = useDisclosure()
-  const [calTitle, setCalTitle] = useState('Calibration')
+  const [calTitle, setCalTitle] = useState('校准')
 
   const isIdle = currentState === AXIS_STATE.IDLE
   const isClosedLoop = currentState === AXIS_STATE.CLOSED_LOOP_CONTROL
@@ -67,7 +67,7 @@ const MotorControls = ({ currentState, hasErrors = false, variant = 'basic', com
   }, [calibration.isCalibrating])
 
   const startCal = (type) => {
-    setCalTitle(CALIBRATION_TYPES[type]?.label || 'Calibration')
+    setCalTitle(CALIBRATION_TYPES[type]?.label || '校准')
     calibration.reset()
     calibration.start(type)
   }
@@ -77,21 +77,21 @@ const MotorControls = ({ currentState, hasErrors = false, variant = 'basic', com
       <VStack spacing={compact ? 2 : 4} align="stretch">
         {/* Operation */}
         <VStack spacing={1.5} align="stretch">
-          {!compact && <SectionLabel>Operation</SectionLabel>}
+          {!compact && <SectionLabel>运行</SectionLabel>}
           <SimpleGrid columns={2} spacing={2}>
             <ActionButton
-              label="Enable Motor"
-              caption="Closed Loop Control"
-              tip={isClosedLoop ? 'Already in closed loop' : 'Enter closed-loop control'}
+              label="使能电机"
+              caption="闭环控制"
+              tip={isClosedLoop ? '已处于闭环控制' : '进入闭环控制'}
               colorScheme="green"
               compact={compact}
               onClick={enable}
               isDisabled={isClosedLoop || hasErrors}
             />
             <ActionButton
-              label="Disable Motor"
-              caption="Idle"
-              tip={isIdle ? 'Already idle' : 'Return to idle'}
+              label="关闭电机"
+              caption="空闲"
+              tip={isIdle ? '已处于空闲状态' : '返回空闲状态'}
               colorScheme="orange"
               compact={compact}
               onClick={disable}
@@ -102,11 +102,11 @@ const MotorControls = ({ currentState, hasErrors = false, variant = 'basic', com
 
         {/* Calibration */}
         <VStack spacing={1.5} align="stretch">
-          {!compact && <SectionLabel>Calibration</SectionLabel>}
+          {!compact && <SectionLabel>校准</SectionLabel>}
           <ActionButton
-            label="Full Calibration"
-            caption="Motor + Encoder"
-            tip={hasErrors ? 'Clear errors first' : 'Full motor + encoder calibration'}
+            label="完整校准"
+            caption="电机 + 编码器"
+            tip={hasErrors ? '请先清除错误' : '完整电机 + 编码器校准'}
             colorScheme="blue"
             compact={compact}
             onClick={() => startCal('full')}
@@ -115,9 +115,9 @@ const MotorControls = ({ currentState, hasErrors = false, variant = 'basic', com
           {variant === 'full' && (
             <SimpleGrid columns={2} spacing={2}>
               <ActionButton
-                label="Motor"
-                caption="Resistance & Inductance"
-                tip="Measure motor resistance & inductance"
+                label="电机校准"
+                caption="电阻与电感"
+                tip="测量电机相电阻与相电感"
                 colorScheme="blue"
                 variant="outline"
                 compact={compact}
@@ -125,9 +125,9 @@ const MotorControls = ({ currentState, hasErrors = false, variant = 'basic', com
                 isDisabled={calDisabled}
               />
               <ActionButton
-                label="Hall Polarity"
-                caption="Hall Sensor"
-                tip="Calibrate Hall sensor polarity"
+                label="霍尔极性"
+                caption="霍尔传感器"
+                tip="校准霍尔传感器极性"
                 colorScheme="purple"
                 variant="outline"
                 compact={compact}
@@ -135,9 +135,9 @@ const MotorControls = ({ currentState, hasErrors = false, variant = 'basic', com
                 isDisabled={calDisabled}
               />
               <ActionButton
-                label="Encoder Offset"
-                caption="Offset Calibration"
-                tip="Calibrate the encoder offset"
+                label="编码器偏置"
+                caption="偏置校准"
+                tip="校准编码器与电角度偏置"
                 colorScheme="purple"
                 variant="outline"
                 compact={compact}
@@ -145,9 +145,9 @@ const MotorControls = ({ currentState, hasErrors = false, variant = 'basic', com
                 isDisabled={calDisabled}
               />
               <ActionButton
-                label="Index Search"
-                caption="Encoder Index"
-                tip="Search for the encoder index pulse"
+                label="Index 搜索"
+                caption="编码器 Index"
+                tip="搜索编码器 Index 脉冲"
                 colorScheme="purple"
                 variant="outline"
                 compact={compact}
@@ -160,12 +160,12 @@ const MotorControls = ({ currentState, hasErrors = false, variant = 'basic', com
 
         {/* System */}
         <VStack spacing={1.5} align="stretch">
-          {!compact && <SectionLabel>System</SectionLabel>}
+          {!compact && <SectionLabel>系统</SectionLabel>}
           <SimpleGrid columns={2} spacing={2}>
             <ActionButton
-              label="Clear Errors"
-              caption={hasErrors ? 'Active errors' : 'No errors'}
-              tip="Clear axis, motor and encoder errors"
+              label="清除错误"
+              caption={hasErrors ? '存在活动错误' : '当前无错误'}
+              tip="清除轴、电机和编码器错误"
               colorScheme="red"
               variant="outline"
               compact={compact}
@@ -173,9 +173,9 @@ const MotorControls = ({ currentState, hasErrors = false, variant = 'basic', com
               isDisabled={!hasErrors}
             />
             <ActionButton
-              label="Save & Reboot"
-              caption="Persist to device"
-              tip="Idle both axes, save to NVM, then reboot"
+              label="保存并重启"
+              caption="写入 NVM"
+              tip="两轴回到空闲，保存配置并重启"
               colorScheme="teal"
               compact={compact}
               onClick={saveAndReboot}

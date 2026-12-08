@@ -24,16 +24,16 @@ const InspectorTab = ({ isConnected, isActive = true }) => {
   const updateProperty = useCallback(
     async (path, value) => {
       if (!serial) {
-        toast({ title: 'Not connected', status: 'warning', duration: 2500 })
+        toast({ title: '未连接', status: 'warning', duration: 2500 })
         throw new Error('Not connected')
       }
       try {
         const res = await backend.writeProperties(serial, [{ path, value }])
         const r = Array.isArray(res) ? res[0] : null
         if (r && r.status && r.status !== 'ok') throw new Error(r.error || 'Write failed')
-        toast({ title: 'Value updated', description: `${path} = ${value}`, status: 'success', duration: 2000 })
+        toast({ title: '参数已更新', description: `${path} = ${value}`, status: 'success', duration: 2000 })
       } catch (err) {
-        toast({ title: 'Write failed', description: String(err.message || err), status: 'error', duration: 4000 })
+        toast({ title: '写入失败', description: String(err.message || err), status: 'error', duration: 4000 })
         throw err
       }
     },
@@ -41,12 +41,12 @@ const InspectorTab = ({ isConnected, isActive = true }) => {
   )
 
   return (
-    <Box className="inspector-tab" h="100%" display="flex" flexDirection="column" bg="gray.900">
+    <Box className="inspector-tab" h="100%" display="flex" flexDirection="column" bg="industrial.50">
       <Box flex="1" minH="0" p={4}>
         {!isConnected && (
           <Alert status="info" variant="left-accent" mb={3} borderRadius="md">
             <AlertIcon />
-            Connect to an ODrive to read and edit live values.
+            连接 ODrive 后即可读取和编辑实时参数。
           </Alert>
         )}
         <Grid templateColumns={{ base: '1fr', lg: '1fr 1.5fr' }} gap={4} h="100%" minH="0">

@@ -65,20 +65,20 @@ const titleCase = (name) =>
 
 // Axis-state value -> friendly name, usable without the registry/firmware line.
 const AXIS_STATE_NAMES = {
-  0: 'Undefined',
-  1: 'Idle',
-  2: 'Startup Sequence',
-  3: 'Full Calibration',
-  4: 'Motor Calibration',
-  5: 'Sensorless Control',
-  6: 'Encoder Index Search',
-  7: 'Encoder Offset Calibration',
-  8: 'Closed Loop Control',
-  9: 'Lock-in Spin',
-  10: 'Encoder Direction Find',
-  11: 'Homing',
-  12: 'Hall Polarity Calibration',
-  13: 'Hall Phase Calibration',
+  0: '未定义',
+  1: '空闲',
+  2: '启动序列',
+  3: '完整校准',
+  4: '电机校准',
+  5: '无感控制',
+  6: '编码器 Index 搜索',
+  7: '编码器偏置校准',
+  8: '闭环控制',
+  9: 'Lock-in 旋转',
+  10: '编码器方向识别',
+  11: '回零',
+  12: '霍尔极性校准',
+  13: '霍尔相位校准',
 }
 
 /** Friendly name for an axis-state integer. */

@@ -74,10 +74,10 @@ const UpdateChecker = () => {
           onOpen()
         }
         if (manual && !newer) {
-          toast({ title: 'Up to date', description: `Running the latest version (${backend_version || '?'}).`, status: 'info', duration: 3000 })
+          toast({ title: '已是最新版本', description: `当前已是最新版本（${backend_version || '?'}）。`, status: 'info', duration: 3000 })
         }
       } catch (err) {
-        if (manual) toast({ title: 'Update check failed', description: String(err.message || err), status: 'error', duration: 4000 })
+        if (manual) toast({ title: '检查更新失败', description: String(err.message || err), status: 'error', duration: 4000 })
       } finally {
         setChecking(false)
       }
@@ -97,41 +97,41 @@ const UpdateChecker = () => {
     <>
       {updateAvailable ? (
         <Button size="sm" colorScheme="green" variant="solid" onClick={onOpen}>
-          Update available
+          发现新版本
         </Button>
       ) : (
         <Button size="sm" variant="ghost" colorScheme="gray" onClick={() => check(true)} isLoading={checking}>
-          Check for updates
+          检查更新
         </Button>
       )}
 
       <Modal isOpen={isOpen} onClose={onClose} size="lg" isCentered scrollBehavior="inside">
         <ModalOverlay />
-        <ModalContent bg="gray.800">
-          <ModalHeader color="green.300">
+        <ModalContent bg="white">
+          <ModalHeader color="green.700">
             <HStack>
-              <Text>Update available</Text>
+              <Text>发现新版本</Text>
               {release && <Badge colorScheme="green">{release.tag_name}</Badge>}
             </HStack>
           </ModalHeader>
           <ModalCloseButton />
           <ModalBody>
             <VStack align="stretch" spacing={3}>
-              <Text fontSize="sm" color="gray.400">
-                You&apos;re running <b>{current || '?'}</b>. A newer release is available.
+              <Text fontSize="sm" color="industrial.500">
+                当前运行版本 <b>{current || '?'}</b>. 有可用新版本。
               </Text>
               {release?.body && (
-                <Box bg="gray.900" borderRadius="md" p={3} fontSize="sm" className="markdown-body">
+                <Box bg="industrial.50" borderRadius="md" p={3} fontSize="sm" className="markdown-body">
                   <ReactMarkdown>{release.body}</ReactMarkdown>
                 </Box>
               )}
             </VStack>
           </ModalBody>
           <ModalFooter>
-            <Button variant="ghost" mr={3} onClick={onClose}>Later</Button>
+            <Button variant="ghost" mr={3} onClick={onClose}>稍后</Button>
             {release?.html_url && (
               <Link href={release.html_url} isExternal _hover={{ textDecoration: 'none' }}>
-                <Button colorScheme="green">Open Release Page</Button>
+                <Button colorScheme="green">打开发布页</Button>
               </Link>
             )}
           </ModalFooter>

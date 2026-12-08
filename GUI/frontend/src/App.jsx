@@ -3,9 +3,8 @@ import {
   Flex,
   VStack,
   HStack,
-  Heading,
-  Badge,
   Text,
+  Badge,
   Divider,
 } from '@chakra-ui/react'
 import { useEffect } from 'react'
@@ -28,25 +27,41 @@ function TelemetryManager() {
 // Sidebar footer: static device identity (status / serial / firmware).
 function DeviceFooter() {
   const { isConnected, connectedDevice } = useSelector((s) => s.device)
-  if (!isConnected || !connectedDevice) return null
+  if (!isConnected || !connectedDevice) {
+    return (
+      <Box>
+        <HStack justify="space-between">
+          <Text className="industrial-label">设备状态</Text>
+          <Badge colorScheme="red" variant="subtle" fontSize="2xs">未连接</Badge>
+        </HStack>
+        <Text fontSize="xs" color="industrial.500" mt={2}>
+          请选择左侧设备并连接。
+        </Text>
+      </Box>
+    )
+  }
   return (
-    <Box p={3} bg="gray.700" borderRadius="md">
-      <VStack spacing={2} align="stretch">
+    <Box>
+      <HStack justify="space-between" mb={2}>
+        <Text className="industrial-label">设备状态</Text>
+        <Badge colorScheme="green" variant="solid" fontSize="2xs">已连接</Badge>
+      </HStack>
+      <VStack spacing={1.5} align="stretch">
         <HStack justify="space-between">
-          <Text fontSize="sm" color="gray.300">Status:</Text>
-          <Badge colorScheme="green" variant="solid">Connected</Badge>
+          <Text fontSize="xs" color="industrial.500">设备</Text>
+          <Text fontSize="xs" color="industrial.900">ODrive</Text>
         </HStack>
         <HStack justify="space-between">
-          <Text fontSize="sm" color="gray.300">Device:</Text>
-          <Text fontSize="sm" color="white">ODrive</Text>
+          <Text fontSize="xs" color="industrial.500">序列号</Text>
+          <Text fontSize="xs" color="industrial.900" fontFamily="mono">
+            {connectedDevice.serial_number}
+          </Text>
         </HStack>
         <HStack justify="space-between">
-          <Text fontSize="sm" color="gray.300">Serial:</Text>
-          <Text fontSize="sm" color="white" fontFamily="mono">{connectedDevice.serial_number}</Text>
-        </HStack>
-        <HStack justify="space-between">
-          <Text fontSize="sm" color="gray.300">Firmware:</Text>
-          <Text fontSize="sm" color="odrive.300">{connectedDevice.fw_version}</Text>
+          <Text fontSize="xs" color="industrial.500">固件</Text>
+          <Text fontSize="xs" color="steel.700" fontFamily="mono" fontWeight="600">
+            {connectedDevice.fw_version}
+          </Text>
         </HStack>
       </VStack>
     </Box>
@@ -72,24 +87,36 @@ function HeartbeatManager() {
 
 function App() {
   return (
-    <Box bg="gray.900" minH="100vh" color="white">
+    <Box className="app-shell">
       <TelemetryManager />
       <HeartbeatManager />
-      <Flex h="100vh">
+      <Flex h="100vh" w="100%">
         {/* Left Sidebar */}
-        <Box w="320px" bg="gray.800" borderRight="1px solid" borderColor="gray.600">
-          <VStack spacing={3} align="stretch" h="100%" p={4}>
-            <Heading size="md" color="odrive.300">ODrive GUI</Heading>
-            <Box flex="1" minH={0} overflowY="auto">
-              <DeviceList />
-            </Box>
-            <Divider />
+        <Box className="app-sidebar">
+          <Box className="app-brand-block">
+            <HStack spacing={3}>
+              <Box className="app-logo">OD</Box>
+              <VStack align="start" spacing={0}>
+                <Text className="app-brand">ODrive 工业控制台</Text>
+                <Text className="app-brand-sub">MKS V3.6-56V · FOC</Text>
+              </VStack>
+            </HStack>
+          </Box>
+
+          <Box className="app-sidebar-body">
+            <DeviceList />
+          </Box>
+
+          <Box className="app-sidebar-footer">
+            <Divider mb={3} borderColor="industrial.200" />
             <DeviceFooter />
-          </VStack>
+          </Box>
         </Box>
 
         {/* Main Content Area */}
-        <MainTabs />
+        <Box className="app-main">
+          <MainTabs />
+        </Box>
       </Flex>
     </Box>
   )

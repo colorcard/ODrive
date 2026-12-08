@@ -16,7 +16,6 @@ import {
 import UpdateChecker from './UpdateChecker'
 import QuitAppButton from './QuitAppButton'
 
-
 // Lazy-loaded tab components
 const ConfigurationTab = lazy(() => import('./tabs/config wizard/ConfigurationTab'))
 const InspectorTab = lazy(() => import('./tabs/inspector/InspectorTab'))
@@ -26,26 +25,11 @@ const CommandConsoleTab = lazy(() => import('./tabs/command console/CommandConso
 
 // Lightweight loading component
 const TabLoadingFallback = () => (
-  <Box
-    h="100%"
-    display="flex"
-    alignItems="center"
-    justifyContent="center"
-    bg="gray.900"
-  >
+  <Box h="100%" display="flex" alignItems="center" justifyContent="center" bg="industrial.50">
     <VStack spacing={3}>
-      <Spinner
-        size="lg"
-        color="odrive.300"
-        thickness="3px"
-        speed="0.8s"
-      />
-      <Text
-        color="gray.400"
-        fontSize="sm"
-        fontWeight="medium"
-      >
-        Loading tab...
+      <Spinner size="lg" color="steel.500" thickness="3px" speed="0.8s" />
+      <Text color="industrial.500" fontSize="sm" fontWeight="medium">
+        正在加载…
       </Text>
     </VStack>
   </Box>
@@ -54,62 +38,52 @@ const TabLoadingFallback = () => (
 // Tab configuration
 const TAB_CONFIG = [
   {
+    id: 'dashboard',
+    label: '仪表盘',
+    component: DashboardTab,
+    requiresConnection: false,
+    isActive: true,
+  },
+  {
     id: 'configuration',
-    label: 'Configuration',
+    label: '配置向导',
     component: ConfigurationTab,
-    requiresConnection: false
+    requiresConnection: false,
   },
   {
     id: 'presets',
-    label: 'Presets',
+    label: '预设',
     component: PresetsTab,
-    requiresConnection: false
-  },
-  {
-    id: 'dashboard',
-    label: 'Dashboard',
-    component: DashboardTab,
     requiresConnection: false,
-    isActive: true // Pass active state for dashboard
   },
   {
     id: 'inspector',
-    label: 'Inspector',
+    label: '参数检查器',
     component: InspectorTab,
-    requiresConnection: false
+    requiresConnection: false,
   },
   {
     id: 'console',
-    label: 'Command Console',
+    label: '命令控制台',
     component: CommandConsoleTab,
-    requiresConnection: false
-  }
+    requiresConnection: false,
+  },
 ]
 
 const MainTabs = () => {
-  const { isConnected, odriveState } = useSelector(state => state.device)
+  const { isConnected, odriveState } = useSelector((state) => state.device)
   const [activeTab, setActiveTab] = useState(0)
-
 
   const renderTabContent = (tabConfig, index) => {
     const Component = tabConfig.component
     const commonProps = { isConnected }
 
-    // Add specific props based on tab type
     const getTabProps = () => {
       switch (tabConfig.id) {
         case 'dashboard':
-          return {
-            ...commonProps,
-            odriveState,
-            isActive: activeTab === index
-          }
+          return { ...commonProps, odriveState, isActive: activeTab === index }
         case 'inspector':
-          return {
-            ...commonProps,
-            odriveState,
-            isActive: activeTab === index
-          }
+          return { ...commonProps, odriveState, isActive: activeTab === index }
         default:
           return commonProps
       }
@@ -123,37 +97,43 @@ const MainTabs = () => {
   }
 
   return (
-    <Box flex="1" bg="gray.900" overflow="hidden">
+    <Box flex="1" bg="transparent" overflow="hidden">
       <Tabs
         index={activeTab}
         onChange={setActiveTab}
-        variant="enclosed"
-        colorScheme="odrive"
+        variant="line"
+        colorScheme="steel"
         h="100%"
         display="flex"
         flexDirection="column"
-        overflow="hidden" // make sure Tabs itself never scrolls
+        overflow="hidden"
         isLazy
-        lazyBehavior="keepMounted" // mount a tab on first visit, then keep it so
-        // local state (e.g. config-wizard progress) survives tab switches. The
-        // high-frequency telemetry subscribers are gated by `isActive` so hidden
-        // tabs cost nothing.
+        lazyBehavior="keepMounted"
       >
-        <TabList bg="gray.800" borderBottom="1px solid" borderColor="gray.600" px={6}>
+        <TabList
+          bg="white"
+          borderBottom="1px solid"
+          borderColor="industrial.200"
+          px={5}
+          pt={2}
+          gap={1}
+          boxShadow="0 1px 2px rgba(16, 34, 49, 0.04)"
+        >
           {TAB_CONFIG.map((tabConfig) => (
             <Tab
               key={tabConfig.id}
-              bg="gray.700"
-              color="gray.300"
-              borderRadius="md"
-              _hover={{ bg: 'gray.800' }}
+              color="industrial.600"
+              fontWeight={600}
+              fontSize="sm"
+              px={4}
+              py={3}
+              borderBottom="3px solid transparent"
+              _hover={{ color: 'steel.700', bg: 'industrial.50' }}
               _selected={{
-                bg: 'gray.900',
-                color: 'odrive.300',
-                borderBottom: '3px solid',
-                borderBottomColor: 'odrive.300',
-                borderBottomLeftRadius: '0px',
-                borderBottomRightRadius: '0px',
+                color: 'steel.700',
+                borderBottomColor: 'safety.500',
+                fontWeight: 700,
+                bg: 'industrial.50',
               }}
             >
               {tabConfig.label}
@@ -161,14 +141,14 @@ const MainTabs = () => {
           ))}
 
           <Spacer />
-          <HStack spacing={4} pr={4}>
+          <HStack spacing={3} pr={2}>
             <UpdateChecker />
             <QuitAppButton />
           </HStack>
         </TabList>
 
         <Suspense fallback={<TabLoadingFallback />}>
-          <TabPanels flex="1" minH="0" bg="gray.900">
+          <TabPanels flex="1" minH="0" bg="transparent">
             {TAB_CONFIG.map((tabConfig, index) => (
               <TabPanel
                 key={tabConfig.id}
@@ -176,7 +156,7 @@ const MainTabs = () => {
                 height="100%"
                 display="flex"
                 flexDir="column"
-                overflowY="auto"            // allow TabPanel scrolling
+                overflowY="auto"
                 overflowX="hidden"
               >
                 {renderTabContent(tabConfig, index)}

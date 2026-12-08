@@ -14,12 +14,12 @@ const AxisSelector = ({ size = 'sm', showLabel = true, variant = 'outline' }) =>
 
   return (
     <HStack spacing={2}>
-      {showLabel && <Text fontSize="sm" color="gray.300">Axis:</Text>}
+      {showLabel && <Text fontSize="sm" color="industrial.600">轴：</Text>}
       <ButtonGroup size={size} isAttached variant={variant}>
         {[0, 1].map((axisNum) => (
           <Button
             key={axisNum}
-            colorScheme={selectedAxis === axisNum ? 'blue' : 'gray'}
+            colorScheme={selectedAxis === axisNum ? 'steel' : 'gray'}
             variant={selectedAxis === axisNum ? 'solid' : variant}
             onClick={() => dispatch(setSelectedAxis(axisNum))}
             minW="40px"

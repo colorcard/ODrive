@@ -20,7 +20,7 @@ const ParameterSelect = ({
       isDisabled={isDisabled}
       onChange={(e) => onChange(Number(e.target.value))}
     >
-      {value === undefined && <option value="">unknown</option>}
+      {value === undefined && <option value="">未知</option>}
       {options.map((o) => (
         <option key={o.value} value={o.value}>{o.label}</option>
       ))}

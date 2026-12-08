@@ -107,21 +107,21 @@ const ApplyConfigStep = ({ wizard }) => {
   return (
     <Box h="100%" p={3} overflow="auto">
       <VStack spacing={4} align="stretch" maxW="1200px" mx="auto">
-        <Card bg="gray.800" variant="elevated">
-          <CardHeader py={2}>
-            <Heading size="md" color="white" textAlign="center">Configuration Management</Heading>
+        <Card bg="white" variant="elevated" borderColor="industrial.200">
+          <CardHeader py={2} className="industrial-card-header">
+            <Heading size="md" color="industrial.900" textAlign="center">配置管理</Heading>
           </CardHeader>
           <CardBody py={3}>
             {nothingToDo ? (
               <Box py={16} textAlign="center">
-                <Text color="gray.100" fontSize="2xl" fontWeight="bold">
-                  Nothing was changed, so no commands were generated.
+                <Text color="industrial.900" fontSize="2xl" fontWeight="bold">
+                  没有检测到更改，因此未生成命令。
                 </Text>
-                <Text color="gray.500" mt={2}>
-                  Edit parameters in the wizard steps, or turn off “Only changed parameters” to write the full configuration.
+                <Text color="industrial.500" mt={2}>
+                  请在上面的步骤中修改参数，或关闭“仅更改项”以写入完整配置。
                 </Text>
                 <HStack justify="center" mt={4}>
-                  <FormLabel htmlFor="only-changed" mb="0" color="gray.300" fontSize="sm">Only changed parameters</FormLabel>
+                  <FormLabel htmlFor="only-changed" mb="0" color="industrial.600" fontSize="sm">仅更改项</FormLabel>
                   <Checkbox id="only-changed" isChecked={onlyChanged} onChange={(e) => setOnlyChanged(e.target.checked)} colorScheme="blue" />
                 </HStack>
               </Box>
@@ -130,12 +130,12 @@ const ApplyConfigStep = ({ wizard }) => {
                 {(hasErrors || warnings.length > 0) && (
                   <VStack spacing={2} align="stretch">
                     {errors.map((msg) => (
-                      <Alert key={msg} status="error" borderRadius="md" bg="red.900" fontSize="sm">
+                      <Alert key={msg} status="error" borderRadius="md" bg="red.50" fontSize="sm">
                         <AlertIcon /> {msg}
                       </Alert>
                     ))}
                     {warnings.map((msg) => (
-                      <Alert key={msg} status="warning" borderRadius="md" bg="orange.900" fontSize="sm">
+                      <Alert key={msg} status="warning" borderRadius="md" bg="orange.50" fontSize="sm">
                         <AlertIcon /> {msg}
                       </Alert>
                     ))}
@@ -143,29 +143,29 @@ const ApplyConfigStep = ({ wizard }) => {
                 )}
                 {/* Toggles */}
                 <HStack spacing={2} flexWrap="wrap">
-                  <FormLabel htmlFor="only-changed" mb="0" color="gray.300" fontSize="sm" mr={0}>Only changed parameters</FormLabel>
-                  <Checkbox id="only-changed" isChecked={onlyChanged} onChange={(e) => setOnlyChanged(e.target.checked)} colorScheme="blue" />
-                  <Tooltip label="Generate commands only for parameters you've modified."><Icon as={InfoIcon} color="gray.400" boxSize={3} /></Tooltip>
+                  <FormLabel htmlFor="only-changed" mb="0" color="industrial.600" fontSize="sm" mr={0}>仅更改项</FormLabel>
+                  <Checkbox id="only-changed" isChecked={onlyChanged} onChange={(e) => setOnlyChanged(e.target.checked)} colorScheme="steel" />
+                  <Tooltip label="只为修改过的参数生成命令。"><Icon as={InfoIcon} color="industrial.400" boxSize={3} /></Tooltip>
 
-                  <FormLabel htmlFor="enable-editing" mb="0" color="gray.300" fontSize="sm" mr={0} ml={4}>Enable Editing</FormLabel>
-                  <Checkbox id="enable-editing" isChecked={enableEditing} onChange={(e) => setEnableEditing(e.target.checked)} colorScheme="blue" />
-                  <Tooltip label="Edit, disable or add commands before applying."><Icon as={InfoIcon} color="gray.400" boxSize={3} /></Tooltip>
+                  <FormLabel htmlFor="enable-editing" mb="0" color="industrial.600" fontSize="sm" mr={0} ml={4}>允许编辑</FormLabel>
+                  <Checkbox id="enable-editing" isChecked={enableEditing} onChange={(e) => setEnableEditing(e.target.checked)} colorScheme="steel" />
+                  <Tooltip label="应用前可以编辑、禁用或新增命令。"><Icon as={InfoIcon} color="industrial.400" boxSize={3} /></Tooltip>
 
-                  <FormLabel htmlFor="both-axes" mb="0" color="gray.300" fontSize="sm" mr={0} ml={4}>Apply to both axes</FormLabel>
-                  <Checkbox id="both-axes" isChecked={bothAxes} onChange={(e) => setBothAxes(e.target.checked)} colorScheme="blue" />
-                  <Tooltip label="Apply axis commands to both Axis 0 and Axis 1."><Icon as={InfoIcon} color="gray.400" boxSize={3} /></Tooltip>
+                  <FormLabel htmlFor="both-axes" mb="0" color="industrial.600" fontSize="sm" mr={0} ml={4}>应用到双轴</FormLabel>
+                  <Checkbox id="both-axes" isChecked={bothAxes} onChange={(e) => setBothAxes(e.target.checked)} colorScheme="steel" />
+                  <Tooltip label="把轴命令同时应用到 Axis 0 和 Axis 1。"><Icon as={InfoIcon} color="industrial.400" boxSize={3} /></Tooltip>
                 </HStack>
 
                 <HStack justify="space-between">
                   <VStack align="start" spacing={0}>
-                    <Text fontWeight="bold" color="white" fontSize="lg">Configuration Commands</Text>
-                    <Text color="gray.400" fontSize="sm">
-                      {finalCommands.length} command(s) for {bothAxes ? 'both axes (0 & 1)' : `Axis ${wizard.selectedAxis}`}
+                    <Text fontWeight="bold" color="industrial.900" fontSize="lg">配置命令</Text>
+                    <Text color="industrial.500" fontSize="sm">
+                      共 {finalCommands.length} 条命令，目标：{bothAxes ? '双轴（0 和 1）' : `轴 ${wizard.selectedAxis}`}
                     </Text>
                   </VStack>
                 </HStack>
 
-                <Box bg="gray.900" p={4} borderRadius="md" maxH="500px" overflowY="auto" border="1px solid" borderColor="gray.600">
+                <Box bg="industrial.50" p={4} borderRadius="3px" maxH="500px" overflowY="auto" border="1px solid" borderColor="industrial.200">
                   <CommandList
                     commands={baseCommands}
                     customCommands={customCommands}

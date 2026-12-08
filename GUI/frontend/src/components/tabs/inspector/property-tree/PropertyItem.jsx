@@ -109,7 +109,7 @@ const PropertyItem = memo(
 
     if (!prop || typeof prop !== 'object') {
       return (
-        <Box p={2} bg="red.900" borderRadius="md">
+        <Box p={2} bg="red.50" borderRadius="md">
           <Text color="red.300" fontSize="sm">Invalid property: {displayPath}</Text>
         </Box>
       )
@@ -150,12 +150,12 @@ const PropertyItem = memo(
 
     return (
       <Box
-        bg={isError ? 'red.900' : 'gray.750'}
+        bg={isError ? 'red.50' : 'industrial.50'}
         borderRadius="md"
         border="1px solid"
-        borderColor={isError ? 'red.600' : 'gray.600'}
+        borderColor={isError ? 'red.300' : 'industrial.200'}
         p={2}
-        _hover={{ bg: isError ? 'red.800' : 'gray.700' }}
+        _hover={{ bg: isError ? 'red.100' : 'industrial.100' }}
         transition="background 0.15s"
       >
         <VStack spacing={2} align="stretch">
@@ -178,10 +178,10 @@ const PropertyItem = memo(
               </Badge>
             </Tooltip>
             <VStack align="start" spacing={0} flex="1" minW="0">
-              <Text fontSize="sm" fontWeight="semibold" color="white" isTruncated w="100%">
+              <Text fontSize="sm" fontWeight="semibold" color="industrial.900" isTruncated w="100%">
                 {propName}
               </Text>
-              <Text fontSize="xs" color="gray.500" fontFamily="mono" isTruncated w="100%">
+              <Text fontSize="xs" color="industrial.500" fontFamily="mono" isTruncated w="100%">
                 {displayPath}
               </Text>
             </VStack>
@@ -203,8 +203,8 @@ const PropertyItem = memo(
                     value={editValue}
                     onChange={(e) => setEditValue(e.target.value)}
                     w="150px"
-                    bg="gray.700"
-                    color="white"
+                    bg="industrial.50"
+                    color="industrial.900"
                   >
                     {prop.selectOptions.map((o) => (
                       <option key={o.value} value={o.value}>{o.label}</option>
@@ -217,8 +217,8 @@ const PropertyItem = memo(
                     onChange={(e) => setEditValue(e.target.value)}
                     type={typeInfo.base === 'number' ? 'number' : 'text'}
                     w="90px"
-                    bg="gray.700"
-                    color="white"
+                    bg="industrial.50"
+                    color="industrial.900"
                     fontFamily="mono"
                     autoFocus
                     onKeyDown={(e) => {
@@ -227,8 +227,8 @@ const PropertyItem = memo(
                     }}
                   />
                 )}
-                <IconButton size="xs" colorScheme="green" aria-label="Save" icon={<CheckIcon />} onClick={commit} isDisabled={!isConnected} />
-                <IconButton size="xs" colorScheme="red" aria-label="Cancel" icon={<CloseIcon />} onClick={() => setIsEditing(false)} />
+                <IconButton size="xs" colorScheme="green" aria-label="保存" icon={<CheckIcon />} onClick={commit} isDisabled={!isConnected} />
+                <IconButton size="xs" colorScheme="red" aria-label="取消" icon={<CloseIcon />} onClick={() => setIsEditing(false)} />
               </>
             ) : (
               <>
@@ -236,7 +236,7 @@ const PropertyItem = memo(
                   fontSize="sm"
                   fontFamily="mono"
                   fontWeight="semibold"
-                  color={value !== undefined && value !== null ? (isError ? 'red.300' : 'white') : 'gray.500'}
+                  color={value !== undefined && value !== null ? (isError ? 'red.600' : 'industrial.900') : 'industrial.500'}
                   minW="56px"
                   textAlign="right"
                 >
@@ -250,8 +250,8 @@ const PropertyItem = memo(
                     value={value ?? ''}
                     onChange={(e) => quickWrite(e.target.value)}
                     w="130px"
-                    bg="gray.700"
-                    color="white"
+                    bg="industrial.50"
+                    color="industrial.900"
                     variant="filled"
                   >
                     {prop.selectOptions.map((o) => (
@@ -263,19 +263,19 @@ const PropertyItem = memo(
                 <IconButton
                   size="xs"
                   variant="ghost"
-                  aria-label="Refresh"
+                  aria-label="刷新"
                   icon={isRefreshing ? <Spinner size="xs" /> : <RepeatIcon />}
                   onClick={() => onRefresh(displayPath)}
                   isDisabled={!isConnected || isRefreshing}
                 />
                 {isWritable && isConnected && !hasSelect && (
-                  <IconButton size="xs" variant="ghost" aria-label="Edit" icon={<EditIcon />} onClick={beginEdit} />
+                  <IconButton size="xs" variant="ghost" aria-label="编辑" icon={<EditIcon />} onClick={beginEdit} />
                 )}
                 <IconButton
                   size="xs"
                   variant={isFav ? 'solid' : 'ghost'}
                   colorScheme={isFav ? 'yellow' : 'gray'}
-                  aria-label={isFav ? 'Remove favourite' : 'Add favourite'}
+                  aria-label={isFav ? '取消收藏' : '收藏'}
                   icon={<StarIcon />}
                   onClick={() => onToggleFav(displayPath)}
                 />
@@ -297,8 +297,8 @@ const PropertyItem = memo(
               colorScheme="blue"
               flex="1"
             >
-              <SliderTrack bg="gray.600"><SliderFilledTrack bg="blue.400" /></SliderTrack>
-              <SliderThumb boxSize={3} bg="blue.500" />
+              <SliderTrack bg="industrial.200"><SliderFilledTrack bg="blue.400" /></SliderTrack>
+              <SliderThumb boxSize={3} bg="steel.600" />
             </Slider>
             <Button size="xs" variant="outline" onClick={() => { setSliderValue(0); commitSlider(0) }}>
               Zero

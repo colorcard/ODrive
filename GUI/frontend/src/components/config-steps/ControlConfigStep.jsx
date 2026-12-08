@@ -27,18 +27,18 @@ const ControlConfigStep = ({ wizard }) => {
   }
 
   const gainsHelper = (
-    <Card bg="gray.800" variant="outline" borderColor="gray.700" mb={4}>
+    <Card bg="white" variant="outline" borderColor="industrial.200" mb={4}>
       <CardBody>
         <HStack justify="space-between" align="start">
           <VStack align="start" spacing={0}>
-            <Heading size="sm" color="odrive.300">Suggested Gains</Heading>
-            <Text fontSize="xs" color="gray.500">
+            <Heading size="sm" color="steel.700">建议增益</Heading>
+            <Text fontSize="xs" color="industrial.500">
               {canCalc
                 ? `pos ${fmt(suggested.posGain)} · vel ${fmt(suggested.velGain)} · vel_int ${fmt(suggested.velIntegratorGain)}`
-                : 'Set motor Kv, current limit and encoder CPR first.'}
+                : '请先设置电机 Kv、电流限制和编码器 CPR。'}
             </Text>
           </VStack>
-          <Tooltip label="Apply the suggested starting gains">
+          <Tooltip label="应用建议的初始增益">
             <Button
               size="sm"
               colorScheme="green"
@@ -46,7 +46,7 @@ const ControlConfigStep = ({ wizard }) => {
               onClick={applyCalculated}
               isDisabled={!canCalc}
             >
-              Use Calculated
+              使用计算值
             </Button>
           </Tooltip>
         </HStack>

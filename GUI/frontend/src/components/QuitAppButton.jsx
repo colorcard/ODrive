@@ -30,32 +30,32 @@ const QuitAppButton = () => {
   return (
     <>
       <Button size="sm" colorScheme="red" variant="solid" onClick={onOpen}>
-        Quit Application
+        退出程序
       </Button>
 
       <Modal isOpen={isOpen} onClose={stopped ? undefined : onClose} isCentered closeOnOverlayClick={!stopped}>
         <ModalOverlay />
-        <ModalContent bg="gray.800">
-          <ModalHeader color="red.300">{stopped ? 'Application stopped' : 'Quit ODrive GUI?'}</ModalHeader>
+        <ModalContent bg="white">
+          <ModalHeader color="red.600">{stopped ? '程序已停止' : '退出 ODrive 控制台？'}</ModalHeader>
           <ModalBody>
             {stopped ? (
-              <Alert status="success" borderRadius="md" bg="green.900">
+              <Alert status="success" borderRadius="md" bg="green.50">
                 <AlertIcon />
-                The application process has been stopped. You can safely close this web page.
+                后端进程已停止，可以安全关闭此页面。
               </Alert>
             ) : (
-              <Text color="gray.300">
-                This stops the backend server process. Any unsaved work should be applied first.
+              <Text color="industrial.600">
+                这会停止后端服务进程。请先应用未保存的更改。
               </Text>
             )}
           </ModalBody>
           <ModalFooter>
             {stopped ? (
-              <Button colorScheme="red" onClick={() => window.close()}>Close Page</Button>
+              <Button colorScheme="red" onClick={() => window.close()}>关闭页面</Button>
             ) : (
               <>
-                <Button variant="ghost" mr={3} onClick={onClose}>Cancel</Button>
-                <Button colorScheme="red" onClick={quit}>Quit Application</Button>
+                <Button variant="ghost" mr={3} onClick={onClose}>取消</Button>
+                <Button colorScheme="red" onClick={quit}>退出程序</Button>
               </>
             )}
           </ModalFooter>

@@ -34,13 +34,13 @@ const WINDOW_POINTS = 240
 // One chart for a single property. Memoized on its own data array so a new
 // sample for property A doesn't re-render property B's chart.
 const PropertyChart = memo(({ path, color, data }) => (
-  <Box bg="gray.800" border="1px solid" borderColor="gray.700" borderRadius="md" p={2} h="220px" display="flex" flexDirection="column">
+  <Box bg="white" border="1px solid" borderColor="industrial.200" borderRadius="md" p={2} h="220px" display="flex" flexDirection="column">
     <HStack justify="space-between" mb={1} flexShrink={0}>
       <HStack spacing={2} minW={0}>
         <Box w={3} h={3} borderRadius="full" bg={color} flexShrink={0} />
-        <Text fontSize="sm" fontWeight="semibold" color="white" isTruncated>{leafName(path)}</Text>
+        <Text fontSize="sm" fontWeight="semibold" color="industrial.900" isTruncated>{leafName(path)}</Text>
       </HStack>
-      <Text fontSize="xs" color="gray.500" fontFamily="mono" flexShrink={0} pr={6}>
+      <Text fontSize="xs" color="industrial.500" fontFamily="mono" flexShrink={0} pr={6}>
         {data.length ? Number(data[data.length - 1].v).toFixed(3) : '—'}
       </Text>
     </HStack>
@@ -90,8 +90,8 @@ const LiveCharts = ({ isActive = true }) => {
     (state) => (isActive ? state.telemetry : FROZEN_TELEMETRY)
   )
 
-  const bgColor = useColorModeValue('gray.50', 'gray.900')
-  const borderColor = useColorModeValue('gray.200', 'gray.600')
+  const bgColor = useColorModeValue('industrial.50', 'industrial.50')
+  const borderColor = useColorModeValue('industrial.200', 'industrial.200')
 
   // Build a per-property data array (relative seconds + value), windowed.
   const chartSeries = useMemo(() => {
@@ -115,20 +115,20 @@ const LiveCharts = ({ isActive = true }) => {
       {/* Header */}
       <HStack justify="space-between" align="center" p={4} borderBottom="1px solid" borderColor={borderColor} flexShrink={0}>
         <VStack spacing={1} align="start">
-          <Text fontSize="lg" fontWeight="medium" color="white">Live Charts</Text>
+          <Text fontSize="lg" fontWeight="medium" color="industrial.900">实时曲线</Text>
           <HStack spacing={2}>
-            <Badge colorScheme={status === 'connected' ? 'green' : 'gray'} variant="outline">{status}</Badge>
-            <Text fontSize="xs" color="gray.400">
-              {selectedProperties.length} {selectedProperties.length === 1 ? 'property' : 'properties'} • realtime
+            <Badge colorScheme={status === 'connected' ? 'green' : 'gray'} variant="outline">{status === 'connected' ? '已连接' : '未连接'}</Badge>
+            <Text fontSize="xs" color="industrial.500">
+              {selectedProperties.length} 个参数 · 实时
             </Text>
           </HStack>
         </VStack>
 
         <HStack spacing={2}>
-          <Tooltip label="Clear chart data">
-            <IconButton size="sm" icon={<DeleteIcon />} onClick={() => dispatch(clearAll())} aria-label="Clear data" />
+          <Tooltip label="清除曲线数据">
+            <IconButton size="sm" icon={<DeleteIcon />} onClick={() => dispatch(clearAll())} aria-label="清除数据" />
           </Tooltip>
-          <Tooltip label="Export data (JSON)">
+          <Tooltip label="导出数据（JSON）">
             <IconButton
               size="sm"
               icon={<DownloadIcon />}
@@ -142,7 +142,7 @@ const LiveCharts = ({ isActive = true }) => {
                 a.click()
                 URL.revokeObjectURL(url)
               }}
-              aria-label="Export data"
+              aria-label="导出数据"
             />
           </Tooltip>
         </HStack>
@@ -151,17 +151,17 @@ const LiveCharts = ({ isActive = true }) => {
       {/* Charts */}
       <Box flex="1" minH={0} overflowY="auto" p={4}>
         {selectedProperties.length === 0 ? (
-          <VStack spacing={4} justify="center" align="center" h="100%" color="gray.400">
-            <Text fontSize="lg">No properties selected</Text>
+          <VStack spacing={4} justify="center" align="center" h="100%" color="industrial.500">
+            <Text fontSize="lg">尚未选择参数</Text>
             <Text fontSize="sm" textAlign="center">
-              Tick the checkbox next to a property in the tree to chart it.
+              勾选参数树左侧的复选框，即可把该参数加入实时曲线。
             </Text>
           </VStack>
         ) : (
           <SimpleGrid columns={columns} spacing={4}>
             {chartSeries.map(({ path, color, data }) => (
               <Box key={path} position="relative">
-                <Tooltip label="Remove chart">
+                <Tooltip label="移除曲线">
                   <IconButton
                     size="xs"
                     icon={<CloseIcon />}

@@ -52,14 +52,14 @@ const ConfigurationTab = () => {
     try {
       const { written, failed } = await wizard.applyChanges()
       if (failed.length) {
-        toast({ title: `${failed.length} write(s) failed`, description: failed.map((x) => `${x.path}: ${x.error}`).join('; '), status: 'warning' })
+        toast({ title: `${failed.length} 项写入失败`, description: failed.map((x) => `${x.path}: ${x.error}`).join('; '), status: 'warning' })
       } else if (written === 0) {
-        toast({ title: 'No changes to apply', status: 'info', duration: 2000 })
+        toast({ title: '没有需要应用的更改', status: 'info', duration: 2000 })
       } else {
-        toast({ title: `Applied & saved ${written} change(s)`, status: 'success' })
+        toast({ title: `已应用并保存 ${written} 项更改`, status: 'success' })
       }
     } catch (err) {
-      toast({ title: 'Apply failed', description: String(err.message || err), status: 'error' })
+      toast({ title: '应用失败', description: String(err.message || err), status: 'error' })
     } finally {
       setApplying(false)
     }
@@ -67,10 +67,10 @@ const ConfigurationTab = () => {
 
   if (!wizard.isConnected) {
     return (
-      <Box p={6} bg="gray.900" h="100%">
-        <Alert status="warning" bg="orange.900" borderColor="orange.500">
-          <AlertIcon />
-          Connect to an ODrive device to access configuration settings.
+      <Box p={6} bg="industrial.50" h="100%">
+        <Alert status="warning" bg="orange.50" borderColor="orange.200" borderRadius="3px">
+          <AlertIcon color="orange.500" />
+          请先连接 ODrive 设备，再进入配置向导。
         </Alert>
       </Box>
     )
@@ -90,9 +90,9 @@ const ConfigurationTab = () => {
   }
 
   return (
-    <Flex direction="column" flex="1" minH="0" overflow="hidden" bg="gray.900">
+    <Flex direction="column" flex="1" minH="0" overflow="hidden" bg="industrial.50">
       {/* Header: step indicators, progress, navigation, action buttons */}
-      <Box bg="gray.800" borderBottom="1px solid" borderColor="gray.600" p={4}>
+      <Box bg="white" borderBottom="1px solid" borderColor="industrial.200" p={4} boxShadow="0 1px 2px rgba(16,34,49,.04)">
         <VStack spacing={4}>
           {/* Step indicator buttons */}
           <HStack spacing={2} justify="center" w="100%" overflowX="auto">
@@ -101,7 +101,7 @@ const ConfigurationTab = () => {
                 key={s.id}
                 size="sm"
                 variant={i === stepIndex ? 'solid' : 'outline'}
-                colorScheme={i === stepIndex ? 'odrive' : 'gray'}
+                colorScheme={i === stepIndex ? 'steel' : 'gray'}
                 onClick={() => setStepIndex(i)}
                 minW="60px"
                 h="50px"
@@ -117,7 +117,7 @@ const ConfigurationTab = () => {
           {/* Pull progress */}
           {wizard.loading && (
             <VStack spacing={2} w="100%" maxW="400px">
-              <HStack spacing={2}><Spinner size="sm" color="blue.400" /><Text color="blue.400" fontSize="sm">Loading configuration from ODrive…</Text></HStack>
+              <HStack spacing={2}><Spinner size="sm" color="steel.500" /><Text color="steel.600" fontSize="sm">正在从 ODrive 读取配置…</Text></HStack>
               <Progress isIndeterminate colorScheme="blue" size="sm" borderRadius="md" w="100%" />
             </VStack>
           )}
@@ -126,12 +126,12 @@ const ConfigurationTab = () => {
           <HStack spacing={2} justify="center" w="100%" maxW="800px">
             {STEPS.map((s, i) => (
               <VStack key={s.id} spacing={1} minW="60px" flex="1">
-                <Box w="100%" h="4px" bg="gray.600" borderRadius="md" overflow="hidden">
+                <Box w="100%" h="4px" bg="industrial.100" borderRadius="2px" overflow="hidden">
                   <Box w="100%" h="100%" transition="all 0.3s ease"
-                    bg={i < stepIndex ? 'green.400' : i === stepIndex ? 'odrive.400' : 'gray.600'} />
+                    bg={i < stepIndex ? 'green.500' : i === stepIndex ? 'safety.500' : 'industrial.200'} />
                 </Box>
                 <Text fontSize="2xs" textAlign="center" fontWeight={i === stepIndex ? 'bold' : 'normal'}
-                  color={i < stepIndex ? 'green.300' : i === stepIndex ? 'odrive.300' : 'gray.500'}>
+                  color={i < stepIndex ? 'green.600' : i === stepIndex ? 'steel.700' : 'industrial.500'}>
                   {s.label}
                 </Text>
               </VStack>
@@ -141,11 +141,11 @@ const ConfigurationTab = () => {
           {/* Navigation */}
           <HStack justify="center" align="center" w="100%" spacing={6}>
             <Button onClick={() => setStepIndex((i) => Math.max(0, i - 1))} isDisabled={stepIndex === 0} variant="outline" colorScheme="gray" size="sm" minW="80px">
-              Previous
+              上一步
             </Button>
-            <Text fontSize="lg" color="white" fontWeight="bold">Step {stepIndex + 1}: {step.label}</Text>
+            <Text fontSize="lg" color="industrial.900" fontWeight="bold">第 {stepIndex + 1} 步：{step.label}</Text>
             <Button onClick={() => setStepIndex((i) => Math.min(STEPS.length - 1, i + 1))} isDisabled={stepIndex === STEPS.length - 1} variant="outline" colorScheme="gray" size="sm" minW="80px">
-              Next
+              下一步
             </Button>
           </HStack>
 
@@ -153,16 +153,16 @@ const ConfigurationTab = () => {
           {!isApplyStep && (
             <HStack spacing={3} justify="center" flexWrap="wrap">
               <Button colorScheme="red" variant="outline" size="md" onClick={onEraseOpen} isDisabled={!wizard.isConnected} leftIcon={<Trash2 size={16} />}>
-                Erase Config
+                擦除配置
               </Button>
-              <Button colorScheme="green" variant="outline" size="md" onClick={wizard.pullConfig} isDisabled={!wizard.isConnected} isLoading={wizard.loading} loadingText="Pulling…" leftIcon={!wizard.loading ? <DownloadCloud size={16} /> : undefined}>
-                Pull Current Config
+              <Button colorScheme="green" variant="outline" size="md" onClick={wizard.pullConfig} isDisabled={!wizard.isConnected} isLoading={wizard.loading} loadingText="读取中…" leftIcon={!wizard.loading ? <DownloadCloud size={16} /> : undefined}>
+                读取当前配置
               </Button>
-              <Button colorScheme="blue" variant="outline" size="md" onClick={() => setStepIndex(STEPS.length - 1)} isDisabled={!wizard.isConnected} leftIcon={<ClipboardList size={16} />}>
-                Review in Apply
+              <Button colorScheme="steel" variant="outline" size="md" onClick={() => setStepIndex(STEPS.length - 1)} isDisabled={!wizard.isConnected} leftIcon={<ClipboardList size={16} />}>
+                在应用页检查
               </Button>
-              <Button colorScheme="blue" size="md" onClick={handleApplySave} isDisabled={!wizard.isConnected || wizard.changes.length === 0} isLoading={applying} loadingText="Applying…" leftIcon={<Save size={16} />}>
-                Apply &amp; Save
+              <Button colorScheme="steel" size="md" onClick={handleApplySave} isDisabled={!wizard.isConnected || wizard.changes.length === 0} isLoading={applying} loadingText="应用中…" leftIcon={<Save size={16} />}>
+                应用并保存
                 {wizard.changes.length > 0 && <Badge ml={2} colorScheme="teal">{wizard.changes.length}</Badge>}
               </Button>
             </HStack>

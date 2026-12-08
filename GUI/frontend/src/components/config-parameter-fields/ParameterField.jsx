@@ -61,16 +61,16 @@ const ParameterField = ({ field, fwLine, value, known, edited, onChange, onRefre
     <HStack justify="space-between" align="center" spacing={3} py={1}>
       <VStack align="start" spacing={0} flex="1" minW={0}>
         <HStack spacing={1}>
-          <Text fontSize="sm" noOfLines={1}>{field.label}</Text>
+          <Text fontSize="sm" noOfLines={2}>{field.label}</Text>
           {field.tooltip && (
             <Tooltip label={field.tooltip} hasArrow placement="top">
-              <Icon as={InfoOutlineIcon} color="gray.500" boxSize={3} />
+              <Icon as={InfoOutlineIcon} color="industrial.500" boxSize={3} />
             </Tooltip>
           )}
-          {edited && <Badge colorScheme="teal" fontSize="0.55rem">edited</Badge>}
-          {!known && !edited && <Badge colorScheme="yellow" fontSize="0.55rem">unknown</Badge>}
+          {edited && <Badge colorScheme="teal" fontSize="0.55rem">已修改</Badge>}
+          {!known && !edited && <Badge colorScheme="yellow" fontSize="0.55rem">未知</Badge>}
         </HStack>
-        <Text fontSize="0.65rem" color="gray.500" fontFamily="mono" noOfLines={1}>{path}</Text>
+        <Text fontSize="0.65rem" color="industrial.500" fontFamily="mono" noOfLines={1}>{path}</Text>
       </VStack>
       <Box>{control}</Box>
     </HStack>

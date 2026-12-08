@@ -41,18 +41,18 @@ export function useMotorControl() {
         await fn()
         if (okTitle) toast({ title: okTitle, status: 'success', duration: 2000 })
       } catch (err) {
-        toast({ title: 'Command failed', description: String(err.message || err), status: 'error' })
+        toast({ title: '命令失败', description: String(err.message || err), status: 'error' })
       }
     },
     [toast]
   )
 
   const enable = useCallback(
-    () => run(() => requestState(AXIS_STATE.CLOSED_LOOP_CONTROL), 'Motor enabled (closed loop)'),
+    () => run(() => requestState(AXIS_STATE.CLOSED_LOOP_CONTROL), '电机已使能（闭环）'),
     [run, requestState]
   )
   const disable = useCallback(
-    () => run(() => requestState(AXIS_STATE.IDLE), 'Motor disabled (idle)'),
+    () => run(() => requestState(AXIS_STATE.IDLE), '电机已关闭（空闲）'),
     [run, requestState]
   )
 
@@ -65,7 +65,7 @@ export function useMotorControl() {
         } catch {
           await backend.invokeCommand(serial, 'clear_errors', [])
         }
-      }, 'Errors cleared'),
+      }, '错误已清除'),
     [run, serial, axis]
   )
 
@@ -84,7 +84,7 @@ export function useMotorControl() {
         } catch {
           // reboot drops the USB connection; the error is expected.
         }
-      }, 'Configuration saved, rebooting…'),
+      }, '配置已保存，正在重启…'),
     [run, serial]
   )
 

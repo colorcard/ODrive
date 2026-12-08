@@ -16,11 +16,11 @@ const PHASE_BY_STATE = {
 }
 
 export const CALIBRATION_TYPES = {
-  full: { state: AXIS_STATE.FULL_CALIBRATION_SEQUENCE, label: 'Full Calibration', groups: ['motor', 'encoder'] },
-  motor: { state: AXIS_STATE.MOTOR_CALIBRATION, label: 'Motor Calibration', groups: ['motor'] },
-  encoder_offset: { state: AXIS_STATE.ENCODER_OFFSET_CALIBRATION, label: 'Encoder Offset Calibration', groups: ['encoder'] },
-  encoder_index: { state: AXIS_STATE.ENCODER_INDEX_SEARCH, label: 'Encoder Index Search', groups: ['encoder'] },
-  hall_polarity: { state: AXIS_STATE.ENCODER_HALL_POLARITY_CALIBRATION, label: 'Hall Polarity Calibration', groups: ['encoder'] },
+  full: { state: AXIS_STATE.FULL_CALIBRATION_SEQUENCE, label: '完整校准', groups: ['motor', 'encoder'] },
+  motor: { state: AXIS_STATE.MOTOR_CALIBRATION, label: '电机校准', groups: ['motor'] },
+  encoder_offset: { state: AXIS_STATE.ENCODER_OFFSET_CALIBRATION, label: '编码器偏置校准', groups: ['encoder'] },
+  encoder_index: { state: AXIS_STATE.ENCODER_INDEX_SEARCH, label: '编码器 Index 搜索', groups: ['encoder'] },
+  hall_polarity: { state: AXIS_STATE.ENCODER_HALL_POLARITY_CALIBRATION, label: '霍尔极性校准', groups: ['encoder'] },
 }
 
 // Measured values worth reviewing/saving after each calibration group.

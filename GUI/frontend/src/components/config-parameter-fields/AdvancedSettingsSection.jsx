@@ -26,15 +26,15 @@ const AdvancedSettingsSection = ({ groups = [], fwLine, fieldState, onChange, on
         size="sm"
         leftIcon={isOpen ? <ChevronDownIcon /> : <ChevronRightIcon />}
         onClick={onToggle}
-        color="odrive.300"
+        color="steel.700"
       >
-        {isOpen ? 'Hide' : 'Show'} Advanced ({count} parameters)
+        {isOpen ? '隐藏' : '显示'}高级设置（{count} 个参数）
       </Button>
       <Collapse in={isOpen} animateOpacity>
         <VStack align="stretch" spacing={4} pt={3} pl={2}>
           {groups.map((g) => (
             <Box key={g.group}>
-              <Text fontSize="sm" fontWeight="semibold" color="blue.300" mb={1}>{g.group}</Text>
+              <Text fontSize="sm" fontWeight="semibold" color="steel.700" mb={1}>{g.group}</Text>
               <ParameterFormGrid
                 fields={g.fields}
                 fwLine={fwLine}

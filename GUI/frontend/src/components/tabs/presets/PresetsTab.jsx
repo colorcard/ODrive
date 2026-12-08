@@ -246,13 +246,13 @@ const PresetsTab = () => {
       <VStack spacing={4} align="stretch" h="100%">
         {/* Header */}
         <HStack justify="space-between" spacing={4}>
-          <Text fontSize="lg" fontWeight="bold" color="white" minW="fit-content">
+          <Text fontSize="lg" fontWeight="bold" color="industrial.900" minW="fit-content">
             Configuration Presets ({filtered.length})
           </Text>
           <HStack spacing={2} flex="1" justify="flex-end">
             <HStack spacing={2} minW="240px">
               <Search size={16} color="gray" />
-              <Input placeholder="Search presets..." value={search} onChange={(e) => setSearch(e.target.value)} size="sm" bg="gray.700" borderColor="gray.600" />
+              <Input placeholder="Search presets..." value={search} onChange={(e) => setSearch(e.target.value)} size="sm" bg="industrial.50" borderColor="industrial.200" />
             </HStack>
             <Button size="sm" leftIcon={<Plus size={14} />} colorScheme="green" onClick={onCreateOpen} isDisabled={!isConnected}>
               Save Current Config
@@ -272,7 +272,7 @@ const PresetsTab = () => {
           <AlertIcon />
           <Box>
             <Text fontWeight="semibold">How presets work</Text>
-            <Text color="gray.300">
+            <Text color="industrial.600">
               Saving a preset captures a full snapshot of the device — every property, including read-only
               values kept for reference. Applying a preset restores all writable settings (then saves to the
               ODrive) so it returns to the saved state. Use Compare to see what differs before applying, and
@@ -285,7 +285,7 @@ const PresetsTab = () => {
         {/* Comparison */}
         <Collapse in={cmpOpen} animateOpacity>
           {comparison && (
-            <Box bg="gray.800" borderRadius="md" p={4} borderLeft="3px solid" borderColor="orange.400" maxH="320px" overflowY="auto">
+            <Box bg="white" borderRadius="md" p={4} borderLeft="3px solid" borderColor="orange.400" maxH="320px" overflowY="auto">
               <HStack justify="space-between" mb={2}>
                 <Text fontWeight="semibold" color="orange.300">Differences vs &quot;{comparison.name}&quot; ({comparison.rows.length})</Text>
                 <Button size="xs" variant="ghost" onClick={closeCmp}>Close</Button>
@@ -321,7 +321,7 @@ const PresetsTab = () => {
                 return (
                   <Card
                     key={(preset.factory ? 'f:' : 'u:') + preset.name}
-                    bg="gray.800"
+                    bg="white"
                     borderWidth="1px"
                     borderColor={isSelected ? 'blue.400' : 'gray.700'}
                     _hover={{ borderColor: 'blue.500' }}
@@ -330,7 +330,7 @@ const PresetsTab = () => {
                     <CardBody p={3}>
                       <VStack align="stretch" spacing={2}>
                         <HStack justify="space-between" align="start">
-                          <Text fontSize="sm" fontWeight="bold" color="white" noOfLines={1}>{preset.name}</Text>
+                          <Text fontSize="sm" fontWeight="bold" color="industrial.900" noOfLines={1}>{preset.name}</Text>
                           <HStack spacing={1} flexShrink={0}>
                             {preset.fwLine && (
                               <Badge colorScheme={preset.fwLine === fwLine ? 'purple' : 'red'} variant="subtle">0.{preset.fwLine}.x</Badge>
@@ -340,10 +340,10 @@ const PresetsTab = () => {
                             </Badge>
                           </HStack>
                         </HStack>
-                        <Text fontSize="xs" color="gray.400" noOfLines={2} minH="2.4em">
+                        <Text fontSize="xs" color="industrial.500" noOfLines={2} minH="2.4em">
                           {preset.description || 'No description'}
                         </Text>
-                        <Text fontSize="0.65rem" color="gray.500">{Object.keys(preset.values).length} parameters</Text>
+                        <Text fontSize="0.65rem" color="industrial.500">{Object.keys(preset.values).length} parameters</Text>
                         <HStack spacing={1} pt={1}>
                           <Button flex="1" size="sm" colorScheme="green" leftIcon={<Save size={14} />}
                             onClick={() => applyPreset(preset)} isDisabled={!isConnected || (preset.fwLine && preset.fwLine !== fwLine)} isLoading={busy}
@@ -378,7 +378,7 @@ const PresetsTab = () => {
       {/* Create modal */}
       <Modal isOpen={isCreateOpen} onClose={onCreateClose} isCentered>
         <ModalOverlay />
-        <ModalContent bg="gray.800">
+        <ModalContent bg="white">
           <ModalHeader color="odrive.300">Save Configuration Preset</ModalHeader>
           <ModalCloseButton />
           <ModalBody>
@@ -407,7 +407,7 @@ const PresetsTab = () => {
       {/* Edit modal */}
       <Modal isOpen={isEditOpen} onClose={onEditClose} isCentered>
         <ModalOverlay />
-        <ModalContent bg="gray.800">
+        <ModalContent bg="white">
           <ModalHeader color="odrive.300">Edit Preset</ModalHeader>
           <ModalCloseButton />
           <ModalBody>
@@ -432,7 +432,7 @@ const PresetsTab = () => {
       {/* Firmware-revision confirmation */}
       <Modal isOpen={fwOpen} onClose={onFwClose} isCentered>
         <ModalOverlay />
-        <ModalContent bg="gray.800">
+        <ModalContent bg="white">
           <ModalHeader color="orange.300">Same firmware line, different revision</ModalHeader>
           <ModalCloseButton />
           <ModalBody>
