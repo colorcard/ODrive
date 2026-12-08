@@ -410,7 +410,7 @@ export default {
   },
   created() {
     // on app creation, set the address to the default
-    this.$store.dispatch("setServerAddress", "http://127.0.0.1:5000");
+    this.$store.dispatch("setServerAddress", "http://127.0.0.1:5001");
 
     // to allow running as web app
     if (window.ipcRenderer != undefined) {
