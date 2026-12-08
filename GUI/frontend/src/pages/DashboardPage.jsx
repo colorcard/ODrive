@@ -3,8 +3,8 @@ import {
   AlertTriangle,
   CheckCircle2,
   CircleDot,
+  Eraser,
   Play,
-  RefreshCw,
   RotateCcw,
   ShieldCheck,
   Square,
@@ -54,7 +54,7 @@ const CONTROL_MODE_LABEL = {
 }
 
 export default function DashboardPage({ onNavigate }) {
-  const { telemetry, history, write, status } = useDevice()
+  const { telemetry, history, write, command, status } = useDevice()
   const notify = useToast()
   const live = useLive()
   const [confirmOpen, setConfirmOpen] = useState(false)
@@ -76,10 +76,13 @@ export default function DashboardPage({ onNavigate }) {
   const canCloseLoop = live.encoderReady && !motorInvalid && !running
   const rpm = live.vel === null ? null : live.vel * 60
 
-  const writeState = async (value, label) => {
+  const writeState = async (value, label, extraWrites = []) => {
     setBusy(true)
     try {
-      const results = await write([{ path: 'axis0.requested_state', value }], label)
+      const results = await write(
+        [...extraWrites, { path: 'axis0.requested_state', value }],
+        label,
+      )
       const failed = results.find((item) => item.status !== 'ok')
       if (failed) throw new Error(failed.error || '写入失败')
       if (value === 8) {
@@ -118,7 +121,34 @@ export default function DashboardPage({ onNavigate }) {
       })
       return
     }
-    writeState(8, '进入闭环')
+    if (live.pos === null) {
+      notify({ title: '位置未知', message: '等待编码器位置读数后再使能。', tone: 'warn' })
+      return
+    }
+    // Always sync / zero the active setpoints before enabling. A stale
+    // input_pos or input_vel from an earlier test would otherwise command an
+    // immediate jump or a high-speed spin as soon as the axis arms.
+    writeState(8, '进入闭环', [
+      { path: 'axis0.controller.input_pos', value: live.pos },
+      { path: 'axis0.controller.input_vel', value: 0 },
+      { path: 'axis0.controller.input_torque', value: 0 },
+    ])
+  }
+
+  const clearErrors = async () => {
+    setBusy(true)
+    try {
+      await command('clear_errors', [])
+      notify({
+        title: '错误已清除',
+        message: '如果故障根源仍在，下一次使能会再次触发同一错误。',
+        tone: 'ok',
+      })
+    } catch (err) {
+      notify({ title: '清除失败', message: err?.message || String(err), tone: 'error' })
+    } finally {
+      setBusy(false)
+    }
   }
 
   const stepClass = (ok) => (ok ? 'step-done' : 'step-pending')
@@ -226,11 +256,24 @@ export default function DashboardPage({ onNavigate }) {
           title="错误与保护"
           subtitle="按子系统解码错误位，并给出优先排查方向。"
           actions={
-            errors.total === 0 ? (
-              <span className="badge badge-ok">无错误</span>
-            ) : (
-              <span className="badge badge-danger">{errors.total} 项错误</span>
-            )
+            <>
+              {errors.total > 0 && (
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  icon={Eraser}
+                  onClick={clearErrors}
+                  disabled={busy || status !== 'online'}
+                >
+                  清除错误
+                </Button>
+              )}
+              {errors.total === 0 ? (
+                <span className="badge badge-ok">无错误</span>
+              ) : (
+                <span className="badge badge-danger">{errors.total} 项错误</span>
+              )}
+            </>
           }
         >
           {errors.total === 0 ? (
@@ -272,6 +315,12 @@ export default function DashboardPage({ onNavigate }) {
               </span>
             ))}
           </div>
+          {errors.total > 1 && (
+            <p className="error-note">
+              多个错误同时出现时，先处理控制器 OVERSPEED、电流限制、欠压等根因；
+              电机侧的 UNKNOWN_* 和轴级 MOTOR_FAILED 往往是断使能后的级联位。
+            </p>
+          )}
         </Card>
 
         <Card title="开机自检" subtitle="达成全部条件后再进入闭环。">

@@ -56,11 +56,11 @@ const MOTOR_ERRORS = {
   25: ['BAD_TIMING', '控制时序异常', '固件/中断时序问题；重启。'],
   26: ['UNKNOWN_PHASE_ESTIMATE', '相位估计无效', '编码器校准/状态异常，先做编码器偏置校准。'],
   27: ['UNKNOWN_PHASE_VEL', '相位速度无效', '编码器信号异常或校准丢失。'],
-  28: ['UNKNOWN_TORQUE', '转矩估计无效', '控制参数或校准异常。'],
-  29: ['UNKNOWN_CURRENT_COMMAND', '电流指令无效', '控制模式/输入模式或增益异常。'],
+  28: ['UNKNOWN_TORQUE', '转矩给定无效', '通常是断使能或控制器停机后的伴随位；若单独出现，再检查控制链。'],
+  29: ['UNKNOWN_CURRENT_COMMAND', '电流指令无效', '通常是断使能或控制器停机后的伴随位；先处理其他根因。'],
   30: ['UNKNOWN_CURRENT_MEASUREMENT', '电流测量无效', '检查电流采样与驱动供电。'],
   31: ['UNKNOWN_VBUS_VOLTAGE', '母线电压无效', '检查 DC 电源与电压采样。'],
-  32: ['UNKNOWN_VOLTAGE_COMMAND', '电压指令无效', '控制参数异常，重启后观察。'],
+  32: ['UNKNOWN_VOLTAGE_COMMAND', '电压指令无效', '通常是断使能后的伴随位；若持续出现，再检查 FOC 状态与母线采样。'],
   33: ['UNKNOWN_GAINS', '电流环增益无效', '相电阻/电感无效会导致增益非法。恢复确认参数或重新校准。'],
   34: ['CONTROLLER_INITIALIZING', '控制器初始化中', '等待初始化完成；若持续存在，断电重启。'],
   35: ['UNBALANCED_PHASES', '三相不平衡', '检查 U/V/W 接线与电机绕组。'],
@@ -80,7 +80,7 @@ const ENCODER_ERRORS = {
 }
 
 const CONTROLLER_ERRORS = {
-  0: ['OVERSPEED', '超过速度限制', '目标速度或阶跃过大。降低 vel_limit / 轨迹速度，或提高 current_lim。'],
+  0: ['OVERSPEED', '超过速度限制', '实际转速超过 vel_limit × 1.2。速度模式下目标不要贴近上限；位置模式降低轨迹速度/加速度。'],
   1: ['INVALID_INPUT_MODE', '输入模式无效', '检查 control_mode 与 input_mode 组合。'],
   2: ['UNSTABLE_GAIN', '控制增益不稳定', '降低 pos_gain / vel_gain，先确认机械刚性。'],
   3: ['INVALID_MIRROR_AXIS', '镜像轴无效', '检查镜像轴配置。'],

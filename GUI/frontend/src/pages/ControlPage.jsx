@@ -279,8 +279,12 @@ export default function ControlPage({ onNavigate }) {
     try {
       const value = Number(velocityTarget)
       if (!Number.isFinite(value)) throw new Error('目标速度不是有效数字')
-      if (Math.abs(value) > (toNumber(params.vel_limit) ?? 2)) {
-        throw new Error('目标速度超过控制器速度上限')
+      const limit = toNumber(params.vel_limit) ?? 2
+      if (Math.abs(value) > limit * 0.8) {
+        throw new Error(
+          `速度模式建议目标不超过速度上限的 80%（当前上限 ${fmt(limit, 2)} turn/s，` +
+            `请把目标降到 ${fmt(limit * 0.8, 2)} turn/s 以下，或提高速度上限）`,
+        )
       }
       await ensureClosedLoop()
       await write([{ path: 'axis0.controller.input_vel', value }], '速度目标')
@@ -609,6 +613,14 @@ export default function ControlPage({ onNavigate }) {
               <div className="callout callout-info">
                 <ArrowLeftRight size={16} />
                 <span>速度模式使用直通输入，没有梯形轨迹。停止时直接写 input_vel=0 或切空闲。</span>
+              </div>
+              <div className="callout callout-warn">
+                <AlertTriangle size={16} />
+                <span>
+                  当前速度增益按位置模式整定（vel_gain 0.005 / 积分 0.001）。
+                  速度模式直接跑高速容易积分饱和并 OVERSPEED；目标应 ≤ 速度上限的 80%，
+                  更推荐用位置模式 + 梯形轨迹。
+                </span>
               </div>
             </div>
           )}
