@@ -10,6 +10,7 @@ from .device_manager import (
     invoke,
     io_lock,
 )
+from . import lifecycle
 
 log = logging.getLogger(__name__)
 
@@ -38,6 +39,9 @@ def telemetry_session(ws, serial: str):
     lock = io_lock(serial)
 
     while True:
+        # Mark the UI as alive even if its JS timers are throttled; a closed tab
+        # stops this loop and lets the watchdog exit the process.
+        lifecycle.note_telemetry_activity()
         try:
             msg_raw = ws.receive(timeout=0.0)
         except Exception:

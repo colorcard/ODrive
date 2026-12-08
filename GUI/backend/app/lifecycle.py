@@ -18,9 +18,12 @@ import time
 log = logging.getLogger(__name__)
 
 # Exit if no heartbeat is received within this window (the UI pings every 5 s).
+# An open telemetry WebSocket also counts as activity: background tabs throttle
+# timers, but a connected UI must never lose the backend while the motor can run.
 HEARTBEAT_TIMEOUT_S = 15.0
 
 _last_beat = time.time()
+_last_telemetry_activity = 0.0
 _watch_started = False
 
 
@@ -31,6 +34,13 @@ def standalone_enabled() -> bool:
 def beat() -> None:
     global _last_beat
     _last_beat = time.time()
+
+
+def note_telemetry_activity() -> None:
+    """Called from the telemetry loop; an open UI WebSocket keeps the backend
+    alive even when browser timers are throttled in a background tab."""
+    global _last_telemetry_activity
+    _last_telemetry_activity = time.time()
 
 
 def stop_process() -> None:
@@ -50,8 +60,11 @@ def start_watchdog() -> None:
         # Grace period for the first browser load.
         time.sleep(HEARTBEAT_TIMEOUT_S)
         while True:
-            if time.time() - _last_beat > HEARTBEAT_TIMEOUT_S:
-                log.info("No UI heartbeat for %.0fs; exiting", HEARTBEAT_TIMEOUT_S)
+            now = time.time()
+            heartbeat_stale = now - _last_beat > HEARTBEAT_TIMEOUT_S
+            telemetry_stale = now - _last_telemetry_activity > HEARTBEAT_TIMEOUT_S
+            if heartbeat_stale and telemetry_stale:
+                log.info("No UI heartbeat or telemetry for %.0fs; exiting", HEARTBEAT_TIMEOUT_S)
                 stop_process()
             time.sleep(2.0)
 
