@@ -66,9 +66,6 @@ GUI/build
 # Local test logs, configuration backups and work files
 /output/
 
-# Vendor repository, kept as a nested Git repository for reference
-/ODrive-MKS/
-
 # OS metadata
 .DS_Store
 

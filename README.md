@@ -42,7 +42,6 @@ tools/          odrivetool、Python 包、Fibre 接口生成器
 docs/           上游 Sphinx 文档（参考用）
 analysis/       上游电机/控制分析脚本（参考用）
 GUI/            上游 Vue/Electron 上位机（当前不使用）
-ODrive-MKS/     Makerbase 厂商原始仓库（嵌套 Git，参考用）
 output/         本地测试日志、配置备份、工作文件
 AGENTS.md       本项目硬件/配置/测试的长期记录
 ```
@@ -51,7 +50,7 @@ AGENTS.md       本项目硬件/配置/测试的长期记录
 
 - `tools/odrive` 和 `tools/fibre-tools` **不要删**，CMake 代码生成和 `odrivetool` 依赖它们。
 - `GUI/`、`docs/`、`analysis/` 目前是上游参考内容，不参与固件构建。
-- `ODrive-MKS/` 是独立 Git 仓库，不属于主仓提交历史。
+- Makerbase 厂商资料已整理到 `hardware/`，不再保留独立的 `ODrive-MKS/` 仓库。
 
 ## 构建
 
@@ -178,4 +177,4 @@ Firmware/MotorControl/main.cpp      启动、FreeRTOS、control_loop_cb
 
 ## License
 
-上游代码保留 MIT License，见 `LICENSE.md`。`hardware/` 和 `ODrive-MKS/` 中的厂商资料遵循其各自来源的许可。
+上游代码保留 MIT License，见 `LICENSE.md`。`hardware/` 中的厂商资料遵循其各自来源的许可。

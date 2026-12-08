@@ -2,8 +2,9 @@
 
 本目录整理 MKS ODrive V3.6 56V + SUNNYSKY X2212 + MKS FocEncoder 的硬件资料。
 
-原始资料来自 `ODrive-MKS/`（Makerbase 厂商仓库）；这里是便于查阅的整理副本，
-不替代原始仓库。`ODrive-MKS/` 仍然保留，方便追溯厂商固件和教程。
+原始资料来自 Makerbase 厂商仓库
+（<https://github.com/makerbase-mks/ODrive-MKS>）。这里保留的是便于查阅的整理副本，
+厂商仓库本身不再在本地保存。
 
 ## 目录
 
@@ -65,9 +66,10 @@ v0.5.1/     ODrive-fw-v0.5.1.zip
 
 - `tutorials/01_Makerbase ODrive teaching.txt`：Makerbase 教学视频入口
 - `tutorials/03_Makerbase ODrive related components.txt`：配套元件说明
+- `tutorials/X2212 Motor configuration.txt`：厂商 X2212 配置示例（历史参考，参数未按本机安全限值调整）
 
 ## 相关文档
 
 - 固件构建与烧录：仓库根目录 `AGENTS.md`
 - 电机/编码器参数与实机记录：`AGENTS.md` §1、§9.1、§9.2
-- 厂商原始资料：`ODrive-MKS/`
+- 厂商上游仓库：<https://github.com/makerbase-mks/ODrive-MKS>

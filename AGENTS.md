@@ -11,7 +11,6 @@
 本仓库是 **ODrive v3.x 经典固件**（上游 `odriverobotics/ODrive`，当前检出约 `fw-v0.5.6`）。本地还包含：
 
 - `hardware/`：整理后的板卡原理图、数据手册、厂商固件和教程索引
-- `ODrive-MKS/`：Makerbase MKS ODrive_S 的独立 Git 仓库，原始厂商资料
 - `report/`：中文固件分析与仿真计划（`.tex` 源文件和编译 PDF）
 - `analysis/`：上游模型/分析脚本（不包含报告源文件）
 - `output/`：本地测试日志、配置备份和工作文件
@@ -113,7 +112,7 @@ MKS FocEncoder 排线丝印顺序：
 MKS 克隆板优先用厂商固件，路径：
 
 ```text
-ODrive-MKS/02_Makerbase ODrive related documents/ODriveFirmware_v3.6-56V.elf
+hardware/vendor-firmware/v3.6-56V/ODriveFirmware_v3.6-56V.elf
 ```
 
 官方 v0.5.6 对应文件：
@@ -147,7 +146,7 @@ odrivetool backup-config ~/odrive_backup.json
 
 ```bash
 odrivetool legacy-dfu \
-  "/Users/colorcard/ODrive/ODrive-MKS/02_Makerbase ODrive related documents/ODriveFirmware_v3.6-56V.elf"
+  "/Users/colorcard/ODrive/hardware/vendor-firmware/v3.6-56V/ODriveFirmware_v3.6-56V.elf"
 ```
 
 或：
@@ -417,7 +416,7 @@ odrv0.clear_errors()
 3. **v3.x 烧录只用 `odrivetool legacy-dfu`**，不要用 `dfu`/`new-dfu`。
 4. **不要使用仓库里的 `tools/odrivetool` 直接连接设备**：当前 checkout 的 macOS 库是 Git LFS 指针。使用 `~/.venvs/odrive` 中 pip 安装的 0.6.11。
 5. **本地固件构建按 §4.2 使用 CMake 和 ARM GNU Toolchain 13.3.rel1。** 若必须用 15.x，先解决 `fibre-cpp/legacy_protocol.cpp:499` 的编译错误，并记录补丁。
-6. **不要修改 `ODrive-MKS/` 嵌套仓库、`analysis/*.tex`、`output/pdf/`**，除非用户明确要求；这些是本地资料/用户工作。
+6. **不要修改 `report/*.tex`、`analysis/`、`output/`**，除非用户明确要求；这些是本地资料/用户工作。
 7. **改配置后必须 `save_configuration()` 并重启验证**；涉及电流/电压/制动电阻的改动，先在低能量条件下测试。
 8. **报告时给出完整命令、实际读数和错误码**，不要只说“应该可以”。
 
@@ -747,10 +746,10 @@ odrv0.axis0.controller.input_pos = pos + 1.0
 
 本地资料：
 
-- `ODrive-MKS/Hardware/schematic_v3.6.pdf`（确认 500 µΩ 采样电阻、板级接口）
-- `ODrive-MKS/02_Makerbase ODrive related documents/ODriveFirmware_v3.6-56V.elf`（厂商固件）
-- `analysis/odrive_firmware_analysis.tex`（固件架构、启动、保护与构建矩阵）
-- `analysis/odrive_simulation_plan.tex`（后续仿真/台架验证计划）
+- `hardware/board/MKS-ODrive-V3.6-56V/schematic_v3.6.pdf`（确认 500 µΩ 采样电阻、板级接口）
+- `hardware/vendor-firmware/v3.6-56V/ODriveFirmware_v3.6-56V.elf`（厂商固件）
+- `report/odrive_firmware_analysis.tex`（固件架构、启动、保护与构建矩阵）
+- `report/odrive_simulation_plan.tex`（后续仿真/台架验证计划）
 
 ---
 
