@@ -1,167 +1,106 @@
-# ODrive Web GUI
+# ODrive 专用控制台
 
-## Local setup in this repository
+面向本仓库硬件组合的本地 Web 控制台：
 
-This copy is vendored under `GUI/` and runs natively on macOS with the modern
-`odrive` Python library. It supports firmware 0.5.x and 0.6.x.
+- MKS ODrive V3.6-56V（固件 0.5.6）
+- SUNNYSKY X2212 KV980 II（7 对极）
+- MKS FocEncoder（TLE5012B，ABZ 增量，16384 CPR）
+- 12V 电源，空载确认配置 `current_lim = 1.0 A`
+
+界面为明亮工业风，中文标签，只保留实际调试需要的功能。当前版本只操作
+`axis0`，不提供多轴切换。
+
+## 启动与停止
 
 ```bash
-./GUI/start.sh     # starts http://127.0.0.1:5001/
-./GUI/stop.sh
+./GUI/start.sh     # 启动后端并打开 http://127.0.0.1:5001/
+./GUI/stop.sh      # 停止后端
 ```
 
-Port 5001 is used because macOS AirPlay Receiver occupies port 5000. The
-backend virtualenv (`backend/.venv`), frontend `node_modules` and the built
-`frontend/dist` are local artifacts and are not committed.
+端口使用 5001，避开 macOS AirPlay 占用的 5000。GUI 退出按钮也会关闭后端；
+关闭浏览器标签后，后端会在没有心跳和遥测连接时自动退出。
 
-Upstream source and commit: see `UPSTREAM.md`.
+## 功能
 
----
-
-A web-based GUI for configuring, monitoring, and controlling ODrive motor
-controllers. Supports **both 0.5.x and 0.6.x firmware** from one codebase, and
-runs on **Linux and Windows** as either a development server or a single
-standalone executable.
-
-[![Latest Release](https://img.shields.io/github/release/MoonLighTingPY/odrive3.6_web_gui.svg?logo=github)](https://github.com/MoonLighTingPY/odrive3.6_web_gui/releases)
-[![ODrive Firmware](https://img.shields.io/badge/ODrive_firmware-0.5.x_%7C_0.6.x-blue.svg)](https://docs.odriverobotics.com/)
-[![Python](https://img.shields.io/badge/Python-3.10+-green.svg)](https://python.org)
-[![React](https://img.shields.io/badge/React-18-61DAFB.svg)](https://reactjs.org)
-
-## Quick Navigation
-
-[Why this GUI?](#why-this-gui) ·
-[Features](#features) ·
-[Download & Install](#download--install) ·
-[For Developers](#for-developers) ·
-[Contributing](#contributing)
-
-## Why This GUI?
-
-The official ODrive GUI dropped support for older firmware. This project gives
-0.5.x users a modern interface and also works with 0.6.x:
-
-- One app, both firmware lines — 0.5.x and 0.6.x, selected automatically per device.
-- Cross-platform — Linux and Windows, dev mode or a standalone executable.
-- No hardware required — a built-in mock device runs the whole app and the test suite without an ODrive.
-
-## Features
-
-| Feature | Notes |
+| 页面 | 内容 |
 |---|---|
-| Configuration wizard | Grouped, data-driven editor for every writable parameter, with inline validation and pre-apply safety checks |
-| Apply (change tracking) | Writes only parameters you actually changed — no phantom commands |
-| Presets | Full device snapshots; apply, compare, import/export, guarded by firmware line |
-| Inspector | Browse and edit any property; enum dropdowns; setpoint sliders; live values |
-| Live charts | Real-time plotting of any property over a single telemetry WebSocket |
-| Dashboard | Bus voltage/current, axis state, position/velocity, active errors |
-| Command console | odrivetool-style read / write / call (`odrv0.` prefix optional) |
-| Multi-axis | Switch between axis 0 and 1 |
+| 总览 | 母线电压、Iq、位置、速度、温度、轴状态、错误位解码、开机自检、快速操作、实时趋势 |
+| 运动控制 | 位置 / 速度 / 转矩三种模式；梯形轨迹；增益与限流；相对步进；编码器与电机校准入口 |
+| 参数配置 | 电源保护、电机、编码器、控制器四组常用参数；逐项修改与按节应用；确认基线一键恢复；高级属性读写 |
+| 实时曲线 | 母线电压、Iq、速度、位置、FET 温度、母线电流；4 Hz 采样；暂停显示；CSV 导出 |
+| 命令台 | `odrivetool` 风格读取 / 赋值 / 方法调用；`dump_errors`；操作日志 |
 
-All device communication runs over one WebSocket per device — telemetry plus
-read/write/command — so the UI stays responsive and config edits never contend
-with the live stream. Configuration data (property names, types, enums) is
-generated from the official ODrive API reference, so it stays faithful to each
-firmware line.
+所有设备访问都通过一条 WebSocket 完成：遥测、读取、写入、方法调用共用同一个
+连接，避免 USB 句柄竞争。
 
----
+## 确认基线
 
-## Download & Install
+“恢复确认基线”写入 `AGENTS.md` §9.2 的实测配置，包括：
 
-No setup needed — download the standalone app for your OS, run it, and your
-browser opens to the GUI. No Python or Node.js required.
-
-1. Go to the [latest release](https://github.com/MoonLighTingPY/odrive3.6_web_gui/releases/latest).
-2. Download the build for your OS:
-   - Windows: `odrive-gui.exe`
-   - Linux: `odrive-gui`
-3. Run it. The app launches, opens your browser, and is ready. Connect your
-   ODrive over USB and start configuring. Use the Quit Application button when done.
-
----
-
-## For Developers
-
-Everything below is only for building from source or contributing.
-
-### Prerequisites
-
-- Python 3.10+ with `pip`
-- Node.js 18+ with `npm`
-
-### Install
-
-Run the install script once. It creates the backend virtual environment at
-`backend/.venv` if missing, then installs Python and frontend dependencies:
-
-```bash
-git clone https://github.com/MoonLighTingPY/odrive3.6_web_gui.git
-cd odrive3.6_web_gui
-
-# Linux / macOS
-./install.sh
-
-# Windows
-install.bat
+```text
+current_lim = 1.0 A          calibration_current = 1.5 A
+pos_gain = 280               vel_gain = 0.005
+vel_integrator_gain = 0.001  control_mode = 3 / input_mode = 5
+phase_resistance = 0.11495 Ω phase_inductance = 15.49 µH
+encoder = ABZ / 16384 CPR    use_index = false
+过压 15 V / 欠压 9 V         回馈限流 -0.5 A
 ```
 
-### Run in development
+恢复基线不会重新跑电机校准。它会把上次失败校准留下的
+`phase_inductance = Infinity` 替换回实测值，并设置 `pre_calibrated = True`。
 
-From `frontend/`:
+编码器偏置校准仍需每次上电后手动执行；完成后再进入闭环。
 
-```bash
-npm run dev        # backend + frontend, real hardware
-npm run mock_dev   # backend + frontend, simulated device (no hardware)
+## 安全规则
+
+- 不要给 X2212 通 56V；电机额定 2–4S。
+- 未接 2Ω 制动电阻时，保持 `enable_brake_resistor = False`。
+- 校准会让电机转动，执行前确认电机固定、轴可自由转动、周围无杂物。
+- 重新电机校准前先应用“安全校准参数”（3A / 1A / 0.5V），否则 X2212 的
+  15 µH 电感容易触发 `CURRENT_LIMIT_VIOLATION`。
+- `current_lim = 1.0 A` 仅适用于空载/轻载；带载前先提高电源限流并确认散热。
+- 界面里的“保存到 Flash”会让设备重启，USB 连接短暂中断，之后自动重连。
+
+## 架构
+
+- 后端：Flask + flask-sock，`backend/app/app.py`。REST 负责设备扫描和 API
+  元数据；`/api/devices/<serial>/telemetry` 同时承载遥测和全部读写请求。
+- 前端：React 18 + Vite，无 Chakra UI / Redux / 图表库。样式在
+  `frontend/src/styles.css`，趋势图是原生 canvas。
+- 前端构建产物在 `frontend/dist/`，由后端在 standalone 模式下直接托管。
+
+```text
+GUI/
+├── start.sh / stop.sh
+├── backend/
+│   ├── app/                 Flask API、遥测、设备锁、生命周期
+│   └── run_standalone.py
+└── frontend/
+    ├── src/
+    │   ├── api/             设备扫描与 WebSocket 客户端
+    │   ├── hooks/           设备状态、遥测历史、连接生命周期
+    │   ├── components/      布局、通用控件、趋势图
+    │   ├── pages/           总览、运动、配置、曲线、命令台
+    │   └── utils/           路径、格式化、错误解码、确认基线
+    └── dist/                构建产物（不提交）
 ```
 
-The UI is served on `http://localhost:3000` and proxies the API and telemetry
-WebSocket to the backend on `http://127.0.0.1:5000`.
+## 开发
 
-### Build the standalone app
-
-The build bundles the backend, the `odrive` library, and the built frontend into
-a single executable. The venv is created automatically if needed.
+依赖 Python 3.10+ 和 Node.js 18+。
 
 ```bash
-# Linux / macOS
-./build.sh
-
-# Windows
-build.bat
+./GUI/install.sh                 # 首次安装后端 venv 与前端依赖
+cd GUI/frontend
+npm run dev                      # 同时启动后端 5000 与前端 3000
+npm run mock_dev                 # 无硬件，使用 mock 设备
+npm run lint
+npm run build
 ```
 
-The executable is written to `backend/dist/odrive-gui` (`.exe` on Windows). It is
-single-instance, stops when the page closes, and has a Quit Application button.
+修改前端源码后必须重新 `npm run build`，`start.sh` 直接托管 `dist/`。
 
-### Tests
+## 上游来源
 
-```bash
-cd frontend && npm test       # vitest unit + integration tests
-cd frontend && npm run lint   # eslint
-```
-
-### Architecture
-
-- Thin backend (Flask): generic, version-agnostic endpoints that read/write/
-  invoke ODrive properties by dotted path, plus a telemetry WebSocket that also
-  carries read/write/command. Device access is serialized per device; the
-  backend stays free of ODrive domain knowledge.
-- Data-driven frontend (React + Vite + Chakra UI): a single registry built from
-  the API-reference JSON drives the property tree, the config form, validation,
-  and command generation for both firmware lines.
-- Regenerating the reference: `scripts/generate_api_reference.py` parses the
-  official text reference into JSON; `scripts/check_api_reference.py` reports
-  coverage gaps.
-
----
-
-## Contributing
-
-Contributions are welcome — bug fixes, features, or improvements:
-
-1. Fork the repository
-2. Create your feature branch (`git checkout -b feature/amazing-feature`)
-3. Commit your changes
-4. Push the branch and open a Pull Request
-
-If you find this project helpful, please consider giving it a star on GitHub.
+后端来自 [MoonLighTingPY/odrive3.6_web_gui](https://github.com/MoonLighTingPY/odrive3.6_web_gui)，
+前端已整体重写。来源与版本信息见 [UPSTREAM.md](UPSTREAM.md)。
