@@ -19,7 +19,7 @@
 \raggedbottom
 \title{\bfseries ODrive v3.x 固件代码分析\\[3pt]\large 架构、实时控制与验证边界}
 \author{}
-\date{2026 年 12 月 3 日}
+\date{2026 年 12 月 8 日}
 \begin{document}
 \maketitle
 
@@ -162,6 +162,201 @@ DRV8301 由可请求量程选取 10、20、40 或 80 倍增益。软件电流能
 \code{Axis::run_state_machine_loop()} 把 \code{requested_state_} 展开为任务链。启动序列按配置选择电机校准、索引搜索、编码器偏移、归零、闭环，再回 IDLE。全校准序列执行电机校准、霍尔模式相应极性校准、可选索引搜索和偏移校准。霍尔相位校准是单独状态。进入闭环检查电机已校准，以及有感路径编码器方向已配置；编码器估计有效性和组件错误继续影响首次及后续输出。失败清理任务链并回到 IDLE。进入有感闭环时控制器以当前估计位置初始化给定；无感启用时用开环加速完成接管，通过无感估计提供速度与相角，位置估计端口断开。配置项默认不开启自动校准或自动闭环。\src{Firmware/MotorControl/axis.cpp}{259}；\src{Firmware/MotorControl/axis.cpp}{454}；\src{Firmware/MotorControl/axis.hpp}{69}
 
 对于高电流和 ACIM 型，电机校准先以静止注入估计相电阻，再用交替电压和电流变化估计相电感，并更新 PI 增益。程序检查电阻可用性、相电流平衡及电感范围。Gimbal 路径跳过这两项辨识，正常驱动走电压控制。电机 R/L 标定、编码器偏移校准与每周期的 ADC 电流零偏估计是三个独立过程。ADC 零偏采用一阶滤波，按持续时间和偏置幅值判定可用；门驱未就绪及 ADC 转换越界可造成电流不可用。\src{Firmware/MotorControl/motor.cpp}{295}；\src{Firmware/MotorControl/motor.cpp}{415}；\src{Firmware/MotorControl/motor.cpp}{493}；\src{Firmware/MotorControl/motor.cpp}{601}
+
+\subsection{状态机的状态、任务链与转移}
+\label{sec:axis-state-machine}
+
+\code{Axis::run_state_machine_loop()} 的结构是“请求状态—任务链—链头执行”，而不是每个状态各自阻塞。
+\code{requested_state_} 是上位机写入的命令，\code{task_chain_} 是展开后的状态序列，
+\code{current_state_} 是链头引用。上电时 \code{requested_state_} 的初值为
+\code{AXIS_STATE_STARTUP_SEQUENCE}，因此启动流程也复用同一套任务链机制。
+\src{Firmware/MotorControl/axis.hpp}{203}；\src{Firmware/MotorControl/axis.cpp}{457}
+
+\begin{table}[htbp]
+\centering
+\footnotesize
+\caption{轴状态机状态值、行为与准入条件。值为 \code{AxisState} 的枚举值；14--16 在当前
+\code{axis.cpp} 的 switch 中没有实现。}
+\label{tab:axis-states}
+\begin{tabularx}{\linewidth}{@{}P{.055\linewidth}P{.37\linewidth}Y@{}}
+\toprule
+值 & 状态 & 行为与约束 \\
+\midrule
+0 & \code{UNDEFINED} & 空状态和任务链结束标记；\code{requested_state} 被消费后通常读回 0。 \\
+1 & \code{IDLE} & 关闭 PWM、机械抱闸、等待新请求；\code{run_idle_loop()} 每 1~ms 调 \code{motor_.setup()}。 \\
+2 & \code{STARTUP_SEQUENCE} & 按 \code{config.startup_*} 标志展开启动链。 \\
+3 & \code{FULL_CALIBRATION_SEQUENCE} & 电机校准、霍尔极性（如适用）、可选索引搜索、编码器偏移。 \\
+4 & \code{MOTOR_CALIBRATION} & 静止注入估计相电阻，再以交替电压/电流估计相电感。 \\
+5 & \code{SENSORLESS_CONTROL} & 当前 switch 无独立 case；无感通过 \code{enable_sensorless_mode} 在闭环内处理。 \\
+6 & \code{ENCODER_INDEX_SEARCH} & 需要 \code{encoder.config.use_index}；转动寻找 Z/index。 \\
+7 & \code{ENCODER_OFFSET_CALIBRATION} & 需要电机已校准；正反扫描后写 \code{phase_offset}，置 \code{encoder.is_ready}。 \\
+8 & \code{CLOSED_LOOP_CONTROL} & 需要电机已校准且编码器方向非零（或无感）；实时 FOC 在 8~kHz 中断中运行。 \\
+9 & \code{LOCKIN_SPIN} & 开环 lockin；需要电机已校准且编码器方向非零。 \\
+10 & \code{ENCODER_DIR_FIND} & 判断编码器方向；需要电机已校准。 \\
+11 & \code{HOMING} & 需要 min endstop 使能；向限位运动后把位置归零。 \\
+12 & \code{ENCODER_HALL_POLARITY_CALIBRATION} & 霍尔极性校准；需要电机已校准。 \\
+13 & \code{ENCODER_HALL_PHASE_CALIBRATION} & 霍尔相位校准；要求极性已校准。 \\
+14--16 & \code{ANTICOGGING_CALIBRATION} 等 & 枚举保留；当前 switch 未实现，请求落入 default 并置 \code{ERROR_INVALID_STATE}。 \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+任务链的展开与执行规则如下：
+\begin{itemize}
+  \item 新请求到来时，状态机先按请求类型拼接 \code{task_chain_}，再把 \code{requested_state_} 清为
+        \code{UNDEFINED}。因此上位机读回 \code{requested_state} 通常为 0，真正的执行状态看
+        \code{current_state}。
+  \item 一个状态执行成功后，任务链左旋一格，下一拍执行下一个状态；失败时清空任务链并把
+        \code{current_state} 置为 \code{IDLE}。缺少前置条件或状态值非法时置
+        \code{Axis::ERROR_INVALID_STATE}，同样回到 \code{IDLE}。
+  \item \code{current_state_} 是 \code{task_chain_.front()} 的引用，不是独立副本；任务链移动时
+        它随之改变。任务链长度固定为 10，源码中仍留有越界检查的 TODO。
+\end{itemize}
+\src{Firmware/MotorControl/axis.cpp}{486}；\src{Firmware/MotorControl/axis.cpp}{597}
+
+\code{IDLE} 的行为由 \code{run_idle_loop()} 实现：读取门驱故障、合机械抱闸、按
+\code{enable_step_dir} 与 \code{step_dir_always_on} 决定 step/dir 是否保持使能，然后每 1~ms
+调用 \code{motor_.setup()}，直到 \code{requested_state_ != UNDEFINED}。因此
+\code{STARTUP_SEQUENCE} 落入 \code{IDLE} 后不会自动再动作；要运动必须写入新的请求状态。
+\src{Firmware/MotorControl/axis.cpp}{443}
+
+\code{CLOSED_LOOP_CONTROL} 由 \code{run_closed_loop_control_loop()} 驱动。它先调用
+\code{start_closed_loop_control()} 把编码器、控制器和电机端口连接起来，初始化位置给定并清除
+速度积分器，然后以 1~ms 轮询等待退出条件：
+\code{requested_state_ == UNDEFINED} 且 \code{motor_.is_armed_}。真正的 FOC、电流环和
+外环计算在 8~kHz 的 \code{ODrive::control_loop_cb()} 中运行，状态机线程不承担高频运算。
+退出时 \code{stop_closed_loop_control()} 撤销使能，任务链回到 \code{IDLE}。
+\src{Firmware/MotorControl/axis.cpp}{341}；\src{Firmware/MotorControl/axis.cpp}{331}
+
+状态机对 \code{CLOSED_LOOP_CONTROL} 的直接准入条件是电机已校准且编码器方向非零；
+它不直接检查 \code{encoder.is_ready}。但 \code{Encoder::update()} 只在 \code{is_ready_} 为真时
+更新 \code{phase_} 和 \code{phase_vel_}，所以增量编码器未做偏移校准时，闭环换相角会停留在旧值。
+实际调试应把 \code{ENCODER_OFFSET_CALIBRATION} 作为进入闭环的前置步骤，而不是只依赖方向检查。
+\src{Firmware/MotorControl/encoder.cpp}{836}
+
+\subsection{启动、校准与匀速运行的展开}
+\label{sec:axis-startup-velocity}
+
+\code{STARTUP_SEQUENCE} 不是固定顺序，而是由 \code{Axis::Config_t} 的五个 \code{startup_*} 标志
+决定；\code{FULL_CALIBRATION_SEQUENCE} 则使用固定的校准顺序。两者的展开结果如下表。
+
+\begin{table}[htbp]
+\centering
+\small
+\caption{启动与完整校准请求展开后的任务链。问号表示由配置或编码器模式决定是否加入。}
+\label{tab:axis-task-chains}
+\begin{tabularx}{\linewidth}{@{}P{.28\linewidth}Y@{}}
+\toprule
+请求 & 展开后的任务链 \\
+\midrule
+\code{STARTUP_SEQUENCE} &
+  \code{MOTOR_CALIBRATION}? $\to$
+  \code{ENCODER_INDEX_SEARCH}? $\to$
+  \code{ENCODER_OFFSET_CALIBRATION}? $\to$
+  \code{HOMING}? $\to$
+  \code{CLOSED_LOOP_CONTROL}? $\to$
+  \code{IDLE} \\
+\code{FULL_CALIBRATION_SEQUENCE} &
+  \code{MOTOR_CALIBRATION} $\to$
+  \code{ENCODER_HALL_POLARITY_CALIBRATION}? $\to$
+  \code{ENCODER_INDEX_SEARCH}? $\to$
+  \code{ENCODER_OFFSET_CALIBRATION} $\to$
+  \code{IDLE} \\
+其他单状态 &
+  \code{requested_state} $\to$ \code{IDLE} \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+启动链的顺序在源码中是固定的：电机校准、索引搜索、编码器偏移、归零、闭环，最后一定接
+\code{IDLE}。如果某个 \code{startup_*} 为 false，对应状态不会加入任务链。完整校准链在
+霍尔模式下先做极性校准，再按 \code{use_index} 决定是否搜索索引，最后做偏移校准。
+\src{Firmware/MotorControl/axis.cpp}{462}；\src{Firmware/MotorControl/axis.cpp}{470}
+
+本地 v3.6-56V 的只读快照（2026-12-08）显示：\code{axis0.current_state=1}（\code{IDLE}），
+\code{requested_state=0}，\code{error=0}；\code{motor.is_calibrated=true}，
+\code{motor.config.pre_calibrated=true}，\code{encoder.is_ready=false}，
+\code{encoder.config.pre_calibrated=false}，\code{encoder.config.phase_offset=-8850}，
+\code{encoder.config.direction=-1}；五个 \code{startup_*} 均为 false。这与“启动链只展开为
+\code{IDLE}”一致：电机校准结果仍然有效，但编码器偏置没有在本次上电被重新确认。
+因此本机的标准上电流程是：检查母线、版本和错误；执行
+\code{ENCODER_OFFSET_CALIBRATION}；确认 \code{encoder.is_ready} 为 true；再进入
+\code{CLOSED_LOOP_CONTROL}；小幅度给定验证后回到 \code{IDLE}。不需要每次重复
+\code{MOTOR_CALIBRATION}，因为 \code{motor.config.pre_calibrated} 已为 true。
+
+\subsubsection{匀速转动与状态机的关系}
+
+“匀速转动”不是 \code{AxisState} 的一个值，而是 \code{CLOSED_LOOP_CONTROL}（8）内部的
+控制模式组合。状态机、控制模式和输入模式分别回答三个问题：轴是否使能、闭环用哪层反馈、
+给定如何生成。
+
+\begin{table}[htbp]
+\centering
+\small
+\caption{匀速转动时三层配置的对应关系。}
+\label{tab:velocity-layers}
+\begin{tabularx}{\linewidth}{@{}P{.22\linewidth}P{.28\linewidth}Y@{}}
+\toprule
+层次 & 匀速时取值 & 作用 \\
+\midrule
+\code{AxisState} & \code{CLOSED_LOOP_CONTROL} (8) & 状态机保持在闭环，直到请求 \code{IDLE} 或故障退出。 \\
+\code{control_mode} & \code{VELOCITY_CONTROL} (2) & 速度 PI 输出转矩给定，电流环在内层。 \\
+\code{input_mode} & \code{VEL_RAMP} (2) 或 \code{PASSTHROUGH} (1) & 速度给定斜坡或直通。 \\
+\code{input_vel} & 例如 0.5~turn/s & 目标速度；运行中可改，不需要切换状态。 \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[font=\small, every node/.style={text=navy},
+    box/.style={draw=navy!65, rounded corners, minimum height=0.85cm, align=center},
+    flow/.style={draw=navy!65, -{Latex[length=2mm]}}]
+  \node[box, minimum width=2.6cm] (idle) at (0,0) {\code{IDLE} (1)};
+  \node[box, minimum width=4.6cm] (closed) at (7.2,0) {\code{CLOSED_LOOP_CONTROL} (8)};
+  \draw[flow] (idle) -- node[above]{\code{requested_state=8}} (closed);
+  \draw[flow] (closed) to[bend left=22] node[below]{\code{requested_state=1} 或故障} (idle);
+  \node[align=left] at (7.2,-1.45) {
+    \code{control_mode=2}\\
+    \code{input_mode=2}\\
+    \code{input_vel=0.5}
+  };
+\end{tikzpicture}
+\caption{匀速转动的状态机路径。速度模式不新增 \code{AxisState}，只是在状态 8 内切换控制层。}
+\label{fig:velocity-state}
+\end{figure}
+
+\code{VEL_RAMP} 在每个 8~kHz 周期把 \code{vel_setpoint} 向 \code{input_vel} 移动，单周期步长上限为
+\code{vel_ramp_rate * T_s}；因此 \code{vel_ramp_rate} 的单位是 $(\mathrm{turn/s})/\mathrm{s}$。
+\code{PASSTHROUGH} 则把 \code{input_vel} 直接写入 \code{vel_setpoint}，阶跃更硬。
+速度环只使用 \code{vel_gain} 和 \code{vel_integrator_gain}；\code{pos_gain} 在速度模式下不参与。
+\src{Firmware/MotorControl/controller.cpp}{203}；\src{Firmware/MotorControl/controller.hpp}{34}
+
+本机可按以下顺序验证（数值取当前安全配置）：
+\begin{quote}
+\small
+\begin{verbatim}
+# 1. encoder offset calibration (is_ready=False after boot)
+odrv0.axis0.requested_state = AXIS_STATE_ENCODER_OFFSET_CALIBRATION
+# wait for current_state == 1 and encoder.is_ready == True
+
+# 2. velocity mode
+odrv0.axis0.controller.config.control_mode = 2   # VELOCITY_CONTROL
+odrv0.axis0.controller.config.input_mode = 2     # VEL_RAMP
+odrv0.axis0.controller.config.vel_limit = 1.0
+odrv0.axis0.controller.config.vel_ramp_rate = 0.5
+odrv0.axis0.controller.input_vel = 0.3
+
+# 3. enter closed loop
+odrv0.axis0.requested_state = AXIS_STATE_CLOSED_LOOP_CONTROL
+
+# 4. change speed while running; state remains 8
+odrv0.axis0.controller.input_vel = 0.5
+
+# 5. exit
+odrv0.axis0.requested_state = AXIS_STATE_IDLE
+\end{verbatim}
+\end{quote}
 
 \subsection{位置、速度和电角度来源}
 \begin{itemize}
