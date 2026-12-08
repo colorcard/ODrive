@@ -192,7 +192,7 @@ public:
     Error error_ = ERROR_NONE;
     bool step_dir_active_ = false; // 校准后按 config.enable_step_dir 自动启用
     int64_t steps_ = 0; // 接口层累计的 step 数
-    uint32_t last_drv_fault_ = 0;
+    uint32_t last_drv_fault_ = 0; // 最近一次 DRV8301 故障码
 
     // 构造函数中从配置初始化，协议写入时也会同步更新
     Stm32Gpio step_gpio_;
@@ -203,12 +203,12 @@ public:
     AxisState requested_state_ = AXIS_STATE_STARTUP_SEQUENCE;
     std::array<AxisState, 10> task_chain_ = { AXIS_STATE_UNDEFINED };
     AxisState& current_state_ = task_chain_.front();
-    Homing_t homing_;
-    CAN_t can_;
+    Homing_t homing_; // 回零状态（is_homed）
+    CAN_t can_;       // CAN 心跳/周期报文的最近发送时刻
 
 
     // 看门狗
-    uint32_t watchdog_current_value_= 0;
+    uint32_t watchdog_current_value_= 0; // 看门狗倒计时计数
 };
 
 

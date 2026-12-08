@@ -101,7 +101,7 @@ public:
     bool is_ready_ = false;
     int32_t shadow_count_ = 0;  // 32 位累计计数；增量模式下由定时器 16 位差值扩展得到
     int32_t count_in_cpr_ = 0;  // 折算到 [0, cpr) 的单圈计数，用于计算电相位
-    float interpolation_ = 0.0f;
+    float interpolation_ = 0.0f; // [0,1) 两个编码器计数之间的插值相位
     OutputPort<float> phase_ = 0.0f;     // [rad] 电相位，已应用 direction
     OutputPort<float> phase_vel_ = 0.0f; // [rad/s] 电角速度，已应用 direction
     float pos_estimate_counts_ = 0.0f;  // [count]
@@ -111,8 +111,8 @@ public:
     float pll_kp_ = 0.0f;   // [count/s / count]
     float pll_ki_ = 0.0f;   // [(count/s^2) / count]
     float calib_scan_response_ = 0.0f; // 偏置校准的调试读数
-    int32_t pos_abs_ = 0;
-    float spi_error_rate_ = 0.0f;
+    int32_t pos_abs_ = 0;              // [count] 绝对 SPI 原始位置
+    float spi_error_rate_ = 0.0f;      // [0,1] SPI 无新数据的低通错误率
 
     OutputPort<float> pos_estimate_ = 0.0f; // [turn] PLL 估计的多圈位置
     OutputPort<float> vel_estimate_ = 0.0f; // [turn/s] PLL 估计的速度
@@ -123,18 +123,18 @@ public:
 
     int16_t tim_cnt_sample_ = 0; // 采样中断锁存的定时器 CNT，16 位
     static const constexpr GPIO_TypeDef* ports_to_sample[] = { GPIOA, GPIOB, GPIOC };
-    uint16_t port_samples_[sizeof(ports_to_sample) / sizeof(ports_to_sample[0])];
+    uint16_t port_samples_[sizeof(ports_to_sample) / sizeof(ports_to_sample[0])]; // 采样中断锁存的 GPIO 端口值（霍尔/索引）
     // 由 low_level 的 pwm_adc_cb 更新
     uint8_t hall_state_ = 0x0; // bit[0] = HallA, .., bit[2] = HallC
     std::optional<uint8_t> last_hall_cnt_ = std::nullopt; // 用于找霍尔边沿做校准
     bool calibrate_hall_phase_ = false;
     bool sample_hall_states_ = false;
     bool sample_hall_phase_ = false;
-    std::array<int, 8> states_seen_count_; // 霍尔极性校准用
-    std::array<int, 6> hall_phase_calib_seen_count_;
+    std::array<int, 8> states_seen_count_; // 霍尔极性校准用：8 个合法状态的计数
+    std::array<int, 6> hall_phase_calib_seen_count_; // 霍尔相位校准用：6 个边沿的计数
 
-    float sincos_sample_s_ = 0.0f;
-    float sincos_sample_c_ = 0.0f;
+    float sincos_sample_s_ = 0.0f; // Sin 通道采样值
+    float sincos_sample_c_ = 0.0f; // Cos 通道采样值
 
     bool abs_spi_start_transaction();
     void abs_spi_cb(bool success);
@@ -142,8 +142,8 @@ public:
     bool abs_spi_pos_updated_ = false;
     Mode mode_ = MODE_INCREMENTAL;
     Stm32Gpio abs_spi_cs_gpio_;
-    uint32_t abs_spi_cr1;
-    uint32_t abs_spi_cr2;
+    uint32_t abs_spi_cr1; // 绝对 SPI 的 CR1 配置缓存
+    uint32_t abs_spi_cr2; // 绝对 SPI 的 CR2 配置缓存
     uint16_t abs_spi_dma_tx_[1] = {0xFFFF};
     uint16_t abs_spi_dma_rx_[1];
     Stm32SpiArbiter::SpiTask spi_task_;

@@ -122,11 +122,11 @@ public:
     float input_pos_ = 0.0f;     // [turns] 上位机写入的位置指令
     float input_vel_ = 0.0f;     // [turn/s] 上位机写入的速度指令
     float input_torque_ = 0.0f;  // [Nm] 上位机写入的转矩指令
-    float input_filter_kp_ = 0.0f;
-    float input_filter_ki_ = 0.0f;
+    float input_filter_kp_ = 0.0f;  // [1/s^2] POS_FILTER 位置误差增益
+    float input_filter_ki_ = 0.0f;  // [1/s]   POS_FILTER 速度误差增益
 
-    Autotuning_t autotuning_;
-    float autotuning_phase_ = 0.0f;
+    Autotuning_t autotuning_;       // TUNING 模式的正弦频率与幅值
+    float autotuning_phase_ = 0.0f; // [rad] TUNING 正弦相位累加器
     
     bool input_pos_updated_ = false;  // 置位后在 TRAP_TRAJ 模式下触发一次重新规划
     

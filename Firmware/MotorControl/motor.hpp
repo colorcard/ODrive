@@ -113,26 +113,26 @@ public:
 
 //private:
 
-    uint32_t n_evt_current_measurement_ = 0;
-    uint32_t n_evt_pwm_update_ = 0;
+    uint32_t n_evt_current_measurement_ = 0; // 电流采样回调计数
+    uint32_t n_evt_pwm_update_ = 0;          // PWM 更新回调计数
 
     // 通过协议暴露给上位机的变量
     Error error_ = ERROR_NONE;
-    float last_error_time_ = 0.0f;
+    float last_error_time_ = 0.0f; // [s] 最近一次错误的时间戳
     // 不要直接写这个变量！
     // 它仅供 safety_critical_... 系列函数使用。
     bool is_armed_ = false;
-    uint8_t armed_state_ = 0;
+    uint8_t armed_state_ = 0; // 0=disarmed；1/2=arming（前两拍电流按 0 处理）；3=armed
     bool is_calibrated_ = false; // 在 apply_config() 里设置
     std::optional<Iph_ABC_t> current_meas_; // 已扣除零偏的相电流；无效时为 nullopt
-    Iph_ABC_t DC_calib_ = {0.0f, 0.0f, 0.0f};
+    Iph_ABC_t DC_calib_ = {0.0f, 0.0f, 0.0f}; // [A] 三相电流传感器零偏估计
     float dc_calib_running_since_ = 0.0f; // 电流传感器零偏需要一段时间才能收敛
-    float I_bus_ = 0.0f; // 本电机对母线电流的贡献
-    float phase_current_rev_gain_ = 0.0f; // ADC 码值到安培的反向增益（由 DRV8301 设置决定）
+    float I_bus_ = 0.0f; // [A] 本电机对母线电流的贡献
+    float phase_current_rev_gain_ = 0.0f; // [V/V] 放大器输出到分流电压的反向增益（由 DRV8301 设置决定）
     FieldOrientedController current_control_;
     float effective_current_lim_ = 10.0f; // [A] 叠加硬件量程与温度降额后的实际电流上限
     float max_allowed_current_ = 0.0f; // [A] 在 setup() 中设置
-    float max_dc_calib_ = 0.0f; // [A] 在 setup() 中设置
+    float max_dc_calib_ = 0.0f; // [A] 零偏允许的最大幅值，在 setup() 中设置
 
     InputPort<float> torque_setpoint_src_; // 通常指向 Controller 对象的输出
     InputPort<float> phase_vel_src_; // 通常指向 Encoder 对象的输出
@@ -141,7 +141,7 @@ public:
     OutputPort<float2D> Vdq_setpoint_ = {{0.0f, 0.0f}}; // 送给 FOC 的 dq 轴电压给定
     OutputPort<float2D> Idq_setpoint_ = {{0.0f, 0.0f}}; // 送给 FOC 的 dq 轴电流给定
     
-    PhaseControlLaw<3>* control_law_;
+    PhaseControlLaw<3>* control_law_; // 当前控制律（FOC 电流环或校准用开环律）
 };
 
 
