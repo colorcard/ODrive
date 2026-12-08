@@ -24,7 +24,7 @@
 | 电机 | **SUNNYSKY X2212 KV980 II** | 12N14P → **7 对极**；KV 980；相电阻约 133 mΩ；2–4S（7.4–16.8 V）；官方 X2212-II 表列最大连续电流 **15 A/30 s**、300 W；轴径 3.175 mm；安装孔 16 × 19 mm，4 × M3 |
 | 编码器 | **MKS FocEncoder** | TLE5012B（ABZ 版本，通常对应 E1000）；**ABZ 增量接口**（不是 SPI）；5 V / 14 mA；标称 4096 steps/rev；配 6 × 2.5 mm 径向磁铁；四孔中心距 24.042 mm |
 | 电源 | 可调稳压电源，当前 12 V / 0.8 A | 0.8 A 仅适合待机、USB 通信和编码器检查；电机校准建议 2 A，闭环动态测试建议 3–5 A |
-| 制动电阻 | 可选 2 Ω / 50 W | 接在 AUX 接口；不接时必须限制回馈电流 |
+| 制动电阻 | **2 Ω / 50 W** | 本台架已确认接在 AUX，2026-12-08 已启用并重启读回，配置见 §9.2 |
 
 > 若实际板子是 **MKS ODrive_S 单轴版**，只使用 `axis0`，其余流程相同；若是双轴 MKS ODrive V3.6，则 `axis1` 按同样方式配置。
 
@@ -48,7 +48,7 @@ encoder CPR     = 16384（待用 shadow_count 实测确认，见 §5.3）
 3. **编码器孔距不匹配。** MKS FocEncoder 是 24.042 mm 四孔；SUNNYSKY X2212 的 16 × 19 mm 四孔是**定子底座安装孔**，不是编码器后盖孔，标准版后端也不一定有伸出轴。不能直接拧，需要自制/3D 打印支架和磁铁座，并保证磁铁与芯片同轴、间距约 1 mm。
 4. **编码器是 ABZ，不是 SPI。** 不要配置 `ENCODER_MODE_SPI_ABS_AMS`。MKS FocEncoder 虽然用 TLE5012B，但板上只引出 5V/A/B/Z/GND。
 5. **固件板型必须与 OTP/硬件一致。** `CONFIG_BOARD_VERSION` 写错会在 `system_init()` 的板型校验里死循环，表现是“烧完不启动/USB 连不上”，不是驱动问题。
-6. **低速/中速来回颤动已应用修复（2026-12-07）。** 最终参数和验证结果见 **§9.2**；`current_lim=1.0A` 仅适用于空载/轻载，带载需重新评估。
+6. **当前空载低速默认配置已实测（2026-12-08）。** 参数和双向往返结果见 **§9.2**；`current_lim=1.0A` 仅适用于空载/轻载，带载需重新评估。
 7. **速度模式不是已确认配置。** 位置模式 + 梯形轨迹已验证 2 turn/s；速度模式沿用位置模式的 `vel_gain`/积分时，目标贴近 `vel_limit` 会因积分饱和超调触发 `OVERSPEED`。事件记录和正确做法见 **§9.3**。
 
 ---
@@ -81,7 +81,7 @@ MKS FocEncoder 排线丝印顺序：
 
 - 12 V 接 DC 输入，注意极性；上电瞬间电容充电打火属于正常现象。
 - ODrive 的 USB **不供电**，只插 USB 不会启动，必须接 DC 电源。
-- 制动电阻接 AUX；不接制动电阻时，`dc_max_negative_current` 要保守设置，防止把能量灌回电源。
+- 本台架的 2 Ω / 50 W 制动电阻已接 AUX。恢复 §9.2 的默认配置前先确认接线；拆除电阻后应关闭制动功能，并按电源可吸收的回馈电流设置保护值。
 - 首次上电建议先不接电机，只验证 `vbus_voltage` 和 USB 通信；再接电机做校准。
 
 ### 3.4 当前 12 V / 0.8 A 电源的分阶段策略
@@ -221,7 +221,7 @@ openocd -f interface/stlink.cfg -f target/stm32f4x.cfg \
 
 ## 5. 配置基线
 
-以下以 `axis0` 为例；`axis1` 把 `axis0` 全部替换即可。**这些是首测保守值，不是最终性能值。**
+本台架的日常默认配置见 **§9.2**。以下是更换硬件后的首次配置与校准流程，以 `axis0` 为例。
 
 ### 5.1 启动 `odrivetool`
 
@@ -249,18 +249,16 @@ odrv0.config.dc_bus_overvoltage_trip_level = 15.0
 # 12V/3S：9.0；4S：12.0
 odrv0.config.dc_bus_undervoltage_trip_level = 9.0
 
-# 不接制动电阻时：
+# 未接制动电阻时：
 odrv0.config.enable_brake_resistor = False
 odrv0.config.enable_dc_bus_overvoltage_ramp = False
 odrv0.config.dc_max_negative_current = -0.5
 
-# 若确实接了 2Ω/50W 制动电阻，改为：
-# odrv0.config.enable_brake_resistor = True
+# 若已确认 2Ω/50W 制动电阻接在 AUX，按本台架默认设置：
 # odrv0.config.brake_resistance = 2.0
-# odrv0.config.enable_dc_bus_overvoltage_ramp = True
-# odrv0.config.dc_bus_overvoltage_ramp_start = 13.5
-# odrv0.config.dc_bus_overvoltage_ramp_end = 14.5
-# odrv0.config.dc_max_negative_current = -2.0
+# odrv0.config.max_regen_current = 0.0
+# odrv0.config.enable_brake_resistor = True
+# 过压斜坡仍关闭，dc_max_negative_current 保持 -0.5 A；保存重启后读回制动状态。
 
 # ---- 电机 ----
 odrv0.axis0.motor.config.motor_type = MOTOR_TYPE_HIGH_CURRENT
@@ -500,11 +498,39 @@ odrv0.clear_errors()
 
 ---
 
-## 9.2 已修复：低速/中速闭环来回颤动
+## 9.2 当前默认配置与历史调参记录
 
-> **状态：已应用修复（2026-12-07），待用户主观确认。** 最终参数见本节开头；下面的历史排查记录保留，供后续复现和对照。
+### 默认配置（2026-12-08 已保存到 Flash 并重启验证）
 
-### 最终修复参数（已保存到 Flash）
+适用硬件为 MKS ODrive V3.6-56V、固件 0.5.6、轴 0 的 SUNNYSKY X2212 KV980 II 与 MKS FocEncoder、12 V 限流电源，以及接在 AUX 的 2 Ω / 50 W 制动电阻。GUI 的“恢复确认基线”使用这套配置。
+
+| 项目 | 默认值 |
+|---|---|
+| 电机 | 7 对极；`torque_constant = 8.27 / 980`；相电阻 0.11495 Ω；相电感 15.49 µH |
+| 电流 | `current_lim = 1.0 A`（空载）；`calibration_current = 1.5 A`；`requested_current_range = 25 A`；`current_control_bandwidth = 1300` |
+| 编码器 | ABZ 增量，16384 CPR；`bandwidth = 1300`；`use_index = False` |
+| 控制方式 | `control_mode = 3`（位置）；`input_mode = 5`（梯形轨迹） |
+| 增益 | `pos_gain = 280`；`vel_gain = 0.0035`；`vel_integrator_gain = 0.001` |
+| 速度与轨迹 | 控制器上限 2.0 圈/秒、超速倍率 1.2，限速和超速保护开启；轨迹限速 0.1 圈/秒，加速和减速各 0.1 圈/秒² |
+| 母线 | 欠压 9 V，过压 15 V；`dc_max_negative_current = -0.5 A` |
+| 制动 | `enable_brake_resistor = True`，`brake_resistance = 2.0 Ω`，`max_regen_current = 0.0 A`；`enable_dc_bus_overvoltage_ramp = False` |
+| 启动 | 电机 `pre_calibrated = True`，编码器 `pre_calibrated = False`；轴 0 上电自动电机校准、编码器偏置校准、归零和闭环均关闭 |
+
+实机先做了一次编码器偏置校准，得到 `phase_offset = -9864`、`direction = -1`。两轮各移动 0.1 圈，保持 2 秒，返回后再保持 2 秒。
+
+| 往返方向 | 目标端 / 起点端 Iq 峰峰值 | 位置误差峰峰值 | 实际采样率 |
+|---|---|---|---|
+| 正向 0.1 圈后返回 | 0.376 / 0.175 A | 0.00724 圈 | 249.9 Hz |
+| 反向 0.1 圈后返回 | 0.483 / 0.144 A | 0.00777 圈 | 249.6 Hz |
+
+- 母线 11.82–12.03 V，两轮结束均确认轴 0 空闲、断使能。板卡、轴、电机、编码器和控制器错误位均为 `0x0`。
+- 早期把控制器上限临时设为 0.5 圈/秒时触发 `OVERSPEED`，轴错误 `0x240`、控制器错误 `0x1`。复测沿用原来的 2.0 圈/秒控制器上限，通过轨迹限速约束测试速度。
+- 制动通道保存重启后读回 `brake_resistor_armed = True`。空载往返时固件估算制动电流峰值约 0.5 mA，较大回馈工况待验证。
+- 执行 `save_configuration()` 后板卡自动重启，已核对两轴 `current_state = 1`、电机均断使能及上述配置。无 Z 相时，重启后 `encoder.is_ready = False`，进入闭环前需做编码器偏置校准。
+
+### 2026-12-07 历史配置与测试结果
+
+以下保留此前的参数和验证数据，供对照。
 
 ```text
 requested_current_range = 25 A
@@ -529,7 +555,7 @@ trap_traj.decel_limit = 0.1（低速）/ 0.5（1 turn/s）
 - `encoder.config.pre_calibrated` 仍为 `False`，每次上电后要手动做编码器偏置校准；
 - 2026-12-07 验证时编码器 `phase_offset≈-8690`、`direction=-1`。
 
-最终验证结果：
+当时的验证结果如下。
 
 | 测试 | 结果 |
 |---|---|
@@ -784,7 +810,7 @@ current_lim          1.0 A
 trap_traj.vel_limit  0.2
 ```
 
-这次恢复只改了 RAM，没有 `save_configuration()`；Flash 中仍是 §9.2 的确认基线。重启后 `encoder.is_ready` 会变回 `False`，需要重新做编码器偏置校准。
+这次历史恢复只改了 RAM，Flash 当时仍为 2026-12-07 的历史配置。后续写入的默认配置见 §9.2。
 
 ### GUI 已加入的保护
 
@@ -874,7 +900,7 @@ odrv0.axis0.controller.input_pos = pos
 - [ ] `shadow_count` 一圈到底是 16384 还是 4096（决定最终 `cpr`）
 - [ ] MKS FocEncoder 的 Z 相是否已引出/可用的 index 行为
 - [ ] X2212 + MKS FocEncoder 的转接板尺寸与磁铁间隙
-- [ ] 12 V 电源的实际限流能力与制动电阻配置
+- [ ] 12 V 电源的实际限流能力，以及较大回馈时制动电阻的耗能表现
 - [ ] 10 A / 15 A 连续运行下的电机和驱动温度
 - [ ] 最高可用转速（受编码器、机械、母线电压限制）
 - [ ] 是否需要把 `encoder.config.bandwidth` 从默认值提高到 2000–3000

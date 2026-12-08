@@ -36,13 +36,13 @@ export const CONFIG_SECTIONS = [
         step: 0.1,
         min: -20,
         max: 0,
-        hint: '未接制动电阻时保持 -0.5A 左右，避免能量灌回电源。',
+        hint: '本台架基线为 −0.5 A，按电源可吸收的回馈电流设置保护值。',
       },
       {
         path: 'config.enable_brake_resistor',
         label: '启用制动电阻',
         kind: 'bool',
-        hint: '只有确实接了 2Ω / 50W 制动电阻到 AUX 时才开启；否则保持关闭。',
+        hint: '本台架的 2 Ω / 50 W 电阻接在 AUX。确认接线后启用，保存并重启生效。',
       },
       {
         path: 'config.brake_resistance',
@@ -58,7 +58,7 @@ export const CONFIG_SECTIONS = [
         path: 'config.enable_dc_bus_overvoltage_ramp',
         label: '过压回馈斜坡',
         kind: 'bool',
-        hint: '接制动电阻后开启，可在过压前主动回馈能量。未接时关闭。',
+        hint: '本台架基线关闭过压斜坡，制动电阻按回馈电流吸收能量。',
       },
     ],
   },
@@ -208,7 +208,7 @@ export const CONFIG_SECTIONS = [
   {
     id: 'controller',
     title: '控制器与轨迹',
-    description: '确认基线：位置控制 + 梯形轨迹，pos_gain=280，vel_gain=0.005。',
+    description: '确认基线为位置控制与梯形轨迹，pos_gain = 280，vel_gain = 0.0035。',
     fields: [
       {
         path: 'axis0.controller.config.control_mode',
@@ -250,10 +250,10 @@ export const CONFIG_SECTIONS = [
         label: '速度增益',
         kind: 'float',
         unit: 'A/(turn/s)',
-        step: 0.001,
+        step: 0.0005,
         min: 0,
         max: 10,
-        hint: '确认基线 0.005。',
+        hint: '确认基线 0.0035。',
       },
       {
         path: 'axis0.controller.config.vel_integrator_gain',
@@ -283,7 +283,7 @@ export const CONFIG_SECTIONS = [
         step: 0.1,
         min: 0.01,
         max: 50,
-        hint: '确认基线 0.2（低速测试）。快速测试时用 1.0~2.0。',
+        hint: '确认基线为 0.1 圈/秒，用于空载低速往返。',
       },
       {
         path: 'axis0.trap_traj.config.accel_limit',
@@ -339,9 +339,15 @@ export const CONFIRMED_BASELINE = [
   { path: 'config.dc_bus_overvoltage_trip_level', value: 15.0 },
   { path: 'config.dc_bus_undervoltage_trip_level', value: 9.0 },
   { path: 'config.dc_max_negative_current', value: -0.5 },
-  { path: 'config.enable_brake_resistor', value: false },
   { path: 'config.brake_resistance', value: 2.0 },
+  { path: 'config.max_regen_current', value: 0.0 },
   { path: 'config.enable_dc_bus_overvoltage_ramp', value: false },
+  { path: 'config.enable_brake_resistor', value: true },
+
+  { path: 'axis0.config.startup_motor_calibration', value: false },
+  { path: 'axis0.config.startup_encoder_offset_calibration', value: false },
+  { path: 'axis0.config.startup_homing', value: false },
+  { path: 'axis0.config.startup_closed_loop_control', value: false },
 
   { path: 'axis0.motor.config.motor_type', value: 0 },
   { path: 'axis0.motor.config.pole_pairs', value: 7 },
@@ -364,10 +370,13 @@ export const CONFIRMED_BASELINE = [
   { path: 'axis0.controller.config.control_mode', value: 3 },
   { path: 'axis0.controller.config.input_mode', value: 5 },
   { path: 'axis0.controller.config.pos_gain', value: 280.0 },
-  { path: 'axis0.controller.config.vel_gain', value: 0.005 },
+  { path: 'axis0.controller.config.vel_gain', value: 0.0035 },
   { path: 'axis0.controller.config.vel_integrator_gain', value: 0.001 },
   { path: 'axis0.controller.config.vel_limit', value: 2.0 },
-  { path: 'axis0.trap_traj.config.vel_limit', value: 0.2 },
+  { path: 'axis0.controller.config.vel_limit_tolerance', value: 1.2 },
+  { path: 'axis0.controller.config.enable_vel_limit', value: true },
+  { path: 'axis0.controller.config.enable_overspeed_error', value: true },
+  { path: 'axis0.trap_traj.config.vel_limit', value: 0.1 },
   { path: 'axis0.trap_traj.config.accel_limit', value: 0.1 },
   { path: 'axis0.trap_traj.config.decel_limit', value: 0.1 },
 ]
@@ -383,9 +392,10 @@ export const SAFE_MOTOR_CALIBRATION = [
 
 export const BASELINE_SUMMARY = [
   ['运行电流', '1.0 A'],
-  ['位置 / 速度增益', '280 / 0.005'],
+  ['位置 / 速度增益', '280 / 0.0035'],
   ['编码器', 'ABZ 16384 CPR'],
   ['控制模式', '位置 + 梯形轨迹'],
-  ['轨迹速度 / 加速度', '0.2 / 0.1'],
+  ['轨迹速度 / 加减速', '0.1 / 0.1'],
+  ['制动电阻', '2 Ω / 50 W · 启用'],
   ['过压 / 欠压保护', '15 V / 9 V'],
 ]

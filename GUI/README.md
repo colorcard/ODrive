@@ -35,15 +35,18 @@
 
 ## 确认基线
 
-“恢复确认基线”写入 `AGENTS.md` §9.2 的实测配置，包括：
+“恢复确认基线”写入 `AGENTS.md` §9.2 的空载默认配置。适用于接有 2 Ω / 50 W
+AUX 制动电阻的 12 V 台架。
 
 ```text
 current_lim = 1.0 A          calibration_current = 1.5 A
-pos_gain = 280               vel_gain = 0.005
+pos_gain = 280               vel_gain = 0.0035
 vel_integrator_gain = 0.001  control_mode = 3 / input_mode = 5
+轨迹限速 0.1 圈/秒           加减速各 0.1 圈/秒²
 phase_resistance = 0.11495 Ω phase_inductance = 15.49 µH
 encoder = ABZ / 16384 CPR    use_index = false
 过压 15 V / 欠压 9 V         回馈限流 -0.5 A
+制动电阻 2 Ω，启用           过压斜坡关闭
 ```
 
 恢复基线不会重新跑电机校准。它会把上次失败校准留下的

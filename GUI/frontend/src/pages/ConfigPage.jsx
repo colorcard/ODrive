@@ -515,11 +515,11 @@ export default function ConfigPage() {
       <ConfirmDialog
         open={restoreOpen}
         title="恢复已确认的基线配置？"
-        description="将写回 AGENTS.md §9.2 的实测配置，包括同一台 X2212 的相电阻、相电感和 pre_calibrated=True。不会重新校准电机。"
+        description="写回 AGENTS.md §9.2 的低速默认配置，包括这台 X2212 的实测相电阻、相电感和制动设置。"
         confirmLabel="写入确认基线"
         tone="warning"
         requireCheck
-        checkLabel="我确认仍使用同一台 X2212 电机和 MKS FocEncoder"
+        checkLabel="确认仍使用同一台 X2212 和 MKS FocEncoder，且 2 Ω / 50 W 制动电阻已接在 AUX"
         busy={busy}
         onCancel={() => setRestoreOpen(false)}
         onConfirm={restoreBaseline}
@@ -527,13 +527,15 @@ export default function ConfigPage() {
         <div className="restore-list">
           <div><span>电流限制 / 校准电流</span><strong>1.0 A / 1.5 A</strong></div>
           <div><span>相电阻 / 相电感</span><strong>0.11495 Ω / 15.49 µH</strong></div>
-          <div><span>位置 / 速度增益</span><strong>280 / 0.005</strong></div>
+          <div><span>位置 / 速度增益</span><strong>280 / 0.0035</strong></div>
+          <div><span>轨迹速度 / 加减速</span><strong>0.1 圈/秒 / 0.1 圈/秒²</strong></div>
+          <div><span>制动电阻</span><strong>2 Ω / 50 W · 启用</strong></div>
           <div><span>编码器</span><strong>ABZ · 16384 CPR</strong></div>
           <div><span>保护阈值</span><strong>过压 15 V / 欠压 9 V</strong></div>
         </div>
         <div className="callout callout-warn">
           <Terminal size={16} />
-          <span>恢复后仍然需要做编码器偏置校准，并保存到 Flash。</span>
+          <span>应用后在参数配置页保存到 Flash。重启后需做编码器偏置校准，再进入闭环。</span>
         </div>
       </ConfirmDialog>
     </div>
