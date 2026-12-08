@@ -14,6 +14,15 @@ public:
     // 注意：对云台电机（gimbal）来说，所有 Nm 单位都改用 V 表示。
     // 例如：vel_gain 的单位是 [V/(turn/s)] 而不是 [Nm/(turn/s)]
     // 例如：current_lim 和 calibration_current 改为决定施加到电机上的最大电压。
+    //
+    // 电机参数与电流环（单位约定）：
+    //   pole_pairs               极对数
+    //   torque_constant          [N·m/A]（PMSM）/[N·m/A^2]（ACIM），约 8.27/KV
+    //   phase_resistance         [Ω] 相电阻
+    //   phase_inductance         [H] 相电感
+    //   current_lim              [A] 相电流上限（不是电源输入电流）
+    //   current_control_bandwidth [rad/s] 电流环带宽，决定 Kp/Ki
+    //   requested_current_range  [A] 采样放大器量程
     struct Config_t {
         bool pre_calibrated = false; // 置为 true 表示下面这些值都已经有效，可跳过辨识
         int32_t pole_pairs = 7;

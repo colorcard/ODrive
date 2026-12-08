@@ -520,6 +520,18 @@ bool Motor::run_calibration() {
     return true;
 }
 
+/*
+转矩到电流（每个 8 kHz 周期执行一次）：
+  tau -> iq* = tau / Kt
+  PMSM：id* = 0；ACIM：id* 由磁链/自励磁逻辑给出。
+  电流圆限幅：id* 先限幅，iq* 再限制在 sqrt(i_lim^2 - id^2)。
+  可选电压前馈：
+    vd_ff = R*id - w_e*L*iq
+    vq_ff = R*iq + w_e*L*id + w_e*lambda_m
+  其中 lambda_m ≈ (2/3)*Kt/pole_pairs，w_e 为电角速度。
+  Gimbal：把 (id, iq) 当作电压给定，跳过电流 PI。
+  单位：转矩 N·m，电流 A，电压 V，电角度 rad/s。
+*/
 void Motor::update(uint32_t timestamp) {
     // 读取转矩给定（一般来自 Controller::torque_output_），再乘 direction_ 统一到电机正方向
     std::optional<float> maybe_torque = torque_setpoint_src_.present();
@@ -533,7 +545,8 @@ void Motor::update(uint32_t timestamp) {
     // （ACIM 的励磁分量需要连续，PM 电机下 id 一般保持为 0）。
     auto [id, iq] = Idq_setpoint_.previous()
                      .value_or(float2D{0.0f, 0.0f});
-    // 取本拍生效的电流上限（已含硬件量程和温度降额）
+    // 取本拍生效的电流上限（已含硬件量程和温度降额）。
+    // 注意这是“相电流”上限，不是 12V 电源的输入电流。
     float ilim = axis_->motor_.effective_current_lim_;
 
     // ACIM 的自动励磁：用上一拍的 |Iq| 作为 id 的跟踪目标。上一拍的 Iq 已经过
@@ -560,7 +573,8 @@ void Motor::update(uint32_t timestamp) {
     float Iq_lim = (iq_lim_sqr <= 0.0f) ? 0.0f : sqrt(iq_lim_sqr);
     iq = std::clamp(iq, -Iq_lim, Iq_lim);
 
-    // 云台电机走电压控制，不使用电流给定（Vdq 在函数末尾单独给出），因此跳过这里
+    // 云台电机走电压控制，不使用电流给定（Vdq 在函数末尾单独给出），因此跳过这里。
+    // 常规 PMSM 下 id* 通常为 0，iq* 与转矩成正比；ACIM 的 id* 负责励磁。
     if (axis_->motor_.config_.motor_type != Motor::MOTOR_TYPE_GIMBAL) {
         Idq_setpoint_ = {id, iq};
     }
@@ -579,6 +593,7 @@ void Motor::update(uint32_t timestamp) {
     // 电压前馈（R*I 与 w*L*I 项）：直接给出稳态所需电压，让电流 PI 只负责
     // 补偿误差，从而减小相位滞后、提高可用带宽。
     // 交叉项符号来自 dq 轴电压方程：vd 含 -w*L*iq，vq 含 +w*L*id。
+    // 这里的 L 使用单一的 phase_inductance，强凸极电机（Ld != Lq）需要另行修正。
     if (config_.R_wL_FF_enable) {
         if (!phase_vel.has_value()) {
             error_ |= ERROR_UNKNOWN_PHASE_VEL;
@@ -593,6 +608,7 @@ void Motor::update(uint32_t timestamp) {
 
     // 反电动势前馈：磁链 λm = (2/3)*Kt/pole_pairs，乘以电角速度得到
     // q 轴反电动势（幅值不变 Clarke 变换下的峰值），提前补偿掉。
+    // 开启后 vq 不再完全依赖电流 PI 去“追”反电动势，高速时相位滞后更小。
     if (config_.bEMF_FF_enable) {
         if (!phase_vel.has_value()) {
             error_ |= ERROR_UNKNOWN_PHASE_VEL;
@@ -603,9 +619,11 @@ void Motor::update(uint32_t timestamp) {
     }
     
     if (axis_->motor_.config_.motor_type == Motor::MOTOR_TYPE_GIMBAL) {
-        // 云台电机按电压控制：把电流给定直接当作电压给定，叠加在前馈上
+        // 云台电机按电压控制：把电流给定直接当作电压给定，叠加在前馈上。
+        // 此时 id/iq 的物理含义是“电压”，不是电流。
         Vdq_setpoint_ = {vd + id, vq + iq};
     } else {
+        // 常规 PMSM/ACIM：Vdq 是电流 PI 的前馈项，最终电压由 FOC 的电流环补足。
         Vdq_setpoint_ = {vd, vq};
     }
 }

@@ -361,6 +361,13 @@ void ODrive::control_loop_cb(uint32_t timestamp) {
     last_update_timestamp_ = timestamp;
     n_evt_control_loop_++;
 
+    // 本函数是 8 kHz 实时控制链的总调度器，执行顺序不能随意交换：
+    //   1) 先把所有 OutputPort 标旧，保证本轮只消费本轮新写入的值；
+    //   2) 先更新采样/估计（编码器、无感、ACIM），控制器才能拿到本拍反馈；
+    //   3) 外环 Controller 先算转矩，Motor 再把转矩换成 Id/Iq，最后 FOC 用 Id/Iq 算电压；
+    //   4) 所有轴都算完后才唤醒 axis 线程，避免状态机读到半更新的数据。
+    // 单位约定：位置 turn，速度 turn/s，转矩 N·m，电流 A，电压 V，电角度 rad。
+
     // TODO: 下面大部分流程应改为由一个可配置的组件列表驱动
 
     MEASURE_TIME(task_times_.control_loop_misc) {
@@ -390,10 +397,12 @@ void ODrive::control_loop_cb(uint32_t timestamp) {
             axis.sensorless_estimator_.vel_estimate_.reset();
         }
 
+        // 通信和示波器不属于控制律，放在最前面，避免拖慢后面的实时链。
         uart_poll();
         odrv.oscilloscope_.update();
     }
 
+    // 限位状态参与错误检查和后续状态机决策，必须先于控制更新。
     for (auto& axis : axes) {
         MEASURE_TIME(axis.task_times_.endstop_update) {
             axis.min_endstop_.update();
@@ -401,6 +410,7 @@ void ODrive::control_loop_cb(uint32_t timestamp) {
         }
     }
 
+    // 任一组件错误或看门狗超时都立即 disarm；disarm 后仍走完本拍，保证状态一致。
     MEASURE_TIME(task_times_.control_loop_checks) {
         for (auto& axis: axes) {
             // 在 axis 层及所有子组件中查找错误
@@ -415,6 +425,7 @@ void ODrive::control_loop_cb(uint32_t timestamp) {
         }
     }
 
+    // 所有轴的编码器必须先更新完：控制器可能通过 load_encoder_axis 读取另一轴的位置。
     for (auto& axis: axes) {
         // 子组件应通过 set_error 上报错误，错误会汇总到 axis 的 error_
         MEASURE_TIME(axis.task_times_.thermistor_update) {
@@ -426,9 +437,8 @@ void ODrive::control_loop_cb(uint32_t timestamp) {
             axis.encoder_.update();
     }
 
-    // 任一轴的控制器都可能用到另一轴的编码器估计值（load_encoder_axis），
-    // 所以必须先把所有轴的 encoder 都更新完，再进入控制器阶段。
-
+    // 每个轴按“估计 → 外环 → 转矩/电流给定 → 电流环”的顺序执行；
+    // 后级只消费前级本拍写入的 OutputPort，读不到新值就会报估计/给定错误。
     for (auto& axis: axes) {
         MEASURE_TIME(axis.task_times_.sensorless_estimator_update)
             axis.sensorless_estimator_.update();
@@ -449,7 +459,8 @@ void ODrive::control_loop_cb(uint32_t timestamp) {
             axis.motor_.current_control_.update(timestamp); // 给定来自 controller_ 或 open_loop_controller_，角度来自 encoder_/sensorless_estimator_/acim_estimator_
     }
 
-    // 通知各 axis 线程：本轮控制环已完成，可以读取新数据了
+    // 通知各 axis 线程：本轮控制环已完成，可以读取新数据了。
+    // 状态机线程只做状态切换/校准，不参与 8 kHz 实时运算。
     for (auto& axis: axes) {
         if (axis.thread_id_) {
             osSignalSet(axis.thread_id_, 0x0001);

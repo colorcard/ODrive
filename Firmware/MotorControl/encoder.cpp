@@ -647,6 +647,19 @@ int32_t Encoder::hall_model(float internal_pos) {
     return base_cnt;
 }
 
+/*
+编码器估计（每个 8 kHz 周期执行一次）：
+  1. 由定时器计数/霍尔/SPI 得到本拍增量 delta_enc；
+  2. 更新 shadow_count、count_in_cpr；
+  3. PLL 预测-校正：
+       n_hat^- = n_hat + T_s * v_hat
+       n_hat   = n_hat^- + Kp * (n_meas - n_hat^-)
+       v_hat   = v_hat + Ki * (n_meas - n_hat^-)
+     Kp = 2*bandwidth，Ki = Kp^2/4，要求 Kp*T_s < 1；
+  4. 由计数、插值、方向和极对数算电角度 phase_ 与 phase_vel_；
+  5. 只有 is_ready_ 为真时才更新 phase_/phase_vel_，否则保持旧值。
+  单位：计数 counts，位置 turn，速度 turn/s，电角度 rad，电角速度 rad/s。
+*/
 bool Encoder::update() {
     // 更新编码器内部状态
     int32_t delta_enc = 0;
@@ -771,6 +784,8 @@ bool Encoder::update() {
     float pos_cpr_counts_last = pos_cpr_counts_;
 
     //// 运行 PLL（目前 PLL 内部以编码器计数为单位）
+    // 预测：用上一周期速度外推位置；校正：用本拍实测计数修正位置和速度。
+    // Kp 决定相位跟随速度，Ki 决定速度收敛速度；两者按临界阻尼配比。
     // 先用上一周期速度预测位置
     pos_estimate_counts_ += current_meas_period * vel_estimate_counts_;
     pos_cpr_counts_      += current_meas_period * vel_estimate_counts_;
@@ -833,6 +848,8 @@ bool Encoder::update() {
     float elec_rad_per_enc = axis_->motor_.config_.pole_pairs * 2 * M_PI * (1.0f / (float)(config_.cpr));
     float ph = elec_rad_per_enc * (interpolated_enc - config_.phase_offset_float);
     
+    // 只有偏置校准完成（is_ready_）才更新换相角；否则保持旧值。
+    // 这是“状态机允许进闭环”和“换相角真的可信”之间的关键区别。
     if (is_ready_) {
         phase_ = wrap_pm_pi(ph) * config_.direction;
         // 机械速度 turn/s × 2π × 极对数 = 电角速度 rad/s，再应用方向

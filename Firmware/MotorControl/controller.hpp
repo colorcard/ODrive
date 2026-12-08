@@ -21,6 +21,13 @@ public:
         float torque_amplitude = 0.0f;
     };
 
+    // 控制律参数（单位约定）：
+    //   pos_gain             [(turn/s)/turn]      位置误差 -> 速度给定
+    //   vel_gain             [N·m/(turn/s)]       速度误差 -> 转矩
+    //   vel_integrator_gain  [N·m/(turn/s·s)]     速度误差积分 -> 转矩
+    //   vel_limit            [turn/s]             速度给定/超速保护阈值
+    //   vel_ramp_rate        [(turn/s)/s]         VEL_RAMP 模式的速度斜率
+    //   inertia              [N·m/(turn/s^2)]     加速度前馈
     struct Config_t {
         ControlMode control_mode = CONTROL_MODE_POSITION_CONTROL;  // 见 ControlMode_t
         InputMode input_mode = INPUT_MODE_PASSTHROUGH;             // 见 InputMode_t

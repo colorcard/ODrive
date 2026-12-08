@@ -64,6 +64,17 @@ Motor::Error FieldOrientedController::on_measurement(
     return Motor::ERROR_NONE;
 }
 
+/*
+FOC 电流环（每个 PWM 更新周期执行一次）：
+  1. Clarke：Ialpha = IphA，Ibeta = (IphB - IphC) / sqrt(3)
+  2. Park：  Idq = R(theta_i) * Ialpha_beta，theta_i 补偿到电流采样时刻
+  3. PI：    Vdq = Vdq_ff + Kp * (Idq* - Idq) + integral
+  4. 调制：  mod_dq = Vdq / (2/3 * Vbus)
+  5. 限幅：  |mod| <= 0.8 * sqrt(3)/2；超限时等比缩小，积分项乘 0.99
+  6. 逆 Park：mod_alpha_beta = R(theta_out) * mod_dq，theta_out 补偿到 PWM 输出时刻
+  7. SVM：   mod_alpha_beta -> 三相占空比
+  单位：电流 A，电压 V，角度 rad，调制量无量纲。
+*/
 ODriveIntf::MotorIntf::Error FieldOrientedController::get_alpha_beta_output(
         uint32_t output_timestamp, std::optional<float2D>* mod_alpha_beta,
         std::optional<float>* ibus) {
@@ -114,6 +125,8 @@ ODriveIntf::MotorIntf::Error FieldOrientedController::get_alpha_beta_output(
     }
 
 
+    // 调制量到相电压的换算：SVM 的线性区对应相电压幅值 2/3*Vbus。
+    // mod_dq 是归一化后的电压向量，最终由 SVM 转成三相占空比。
     float mod_to_V = (2.0f / 3.0f) * vbus_voltage; // 调制量 -> 相电压幅值
     float V_to_mod = 1.0f / mod_to_V;               // 电压 -> 调制量
     float mod_d;
@@ -134,11 +147,13 @@ ODriveIntf::MotorIntf::Error FieldOrientedController::get_alpha_beta_output(
         auto [Id, Iq] = *Idq;
         auto [Id_setpoint, Iq_setpoint] = *Idq_setpoint_;
 
+        // 电流误差：d 轴通常维持 id*=0（不产生转矩），q 轴负责转矩。
         float Ierr_d = Id_setpoint - Id;
         float Ierr_q = Iq_setpoint - Iq;
 
-        // 做 PI 控制（这一模式下 V{d,q}_setpoint 就是前馈电压项；
-        // 积分项用 V 表示，累加量是 i_gain * 误差 * 控制周期）
+        // 电流 PI：Vdq = Vdq_ff + Kp*误差 + 积分项。
+        // 这一模式下 V{d,q}_setpoint 是 Motor::update() 算出的电压前馈；
+        // 积分项用 V 表示，累加量是 i_gain * 误差 * 控制周期。
         mod_d = V_to_mod * (Vd + v_current_control_integral_d_ + Ierr_d * p_gain);
         mod_q = V_to_mod * (Vq + v_current_control_integral_q_ + Ierr_q * p_gain);
 
@@ -166,13 +181,15 @@ ODriveIntf::MotorIntf::Error FieldOrientedController::get_alpha_beta_output(
 
     // 反 Park 变换：把 dq 调制量旋回静止坐标系。
     // 同样要做相位补偿，这次补到 output_timestamp（PWM 输出实际起作用的时间窗中点）。
+    // 电流采样和 PWM 输出不在同一时刻，两次相位补偿是低速/高速都能正确换相的关键。
     float pwm_phase = phase + phase_vel * ((float)(int32_t)(output_timestamp - ctrl_timestamp_) / (float)TIM_1_8_CLOCK_HZ);
     float c_p = our_arm_cos_f32(pwm_phase);
     float s_p = our_arm_sin_f32(pwm_phase);
     float mod_alpha = c_p * mod_d - s_p * mod_q;
     float mod_beta = c_p * mod_q + s_p * mod_d;
 
-    // 把最终施加的电压（静止坐标系）报告出去，供无感估计器使用
+    // 把最终施加的电压（静止坐标系）报告出去，供无感估计器使用。
+    // 这里是“电压给定”而不是实测相电压；无感估计器用它和实测电流一起估磁链。
     final_v_alpha_ = mod_to_V * mod_alpha;
     final_v_beta_ = mod_to_V * mod_beta;
 

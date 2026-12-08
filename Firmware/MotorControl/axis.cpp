@@ -454,6 +454,18 @@ bool Axis::run_idle_loop() {
 // 无限循环：按需执行校准，然后进入相应的控制循环
 // 本函数运行在 axis 线程（低优先级）：状态切换、校准流程都在这里推进，
 // 而闭环的实时运算由 8 kHz 中断（ODrive::control_loop_cb）完成。
+//
+// 任务链展开规则：
+//   STARTUP_SEQUENCE:
+//     [MOTOR_CALIBRATION?] [ENCODER_INDEX_SEARCH?] [ENCODER_OFFSET_CALIBRATION?]
+//     [HOMING?] [CLOSED_LOOP_CONTROL?] [IDLE]
+//   FULL_CALIBRATION_SEQUENCE:
+//     [MOTOR_CALIBRATION] [HALL_POLARITY?] [ENCODER_INDEX_SEARCH?]
+//     [ENCODER_OFFSET_CALIBRATION] [IDLE]
+//   其他单状态:
+//     [requested_state] [IDLE]
+// 成功：任务链左旋一格；失败：清空任务链并回 IDLE；
+// 非法状态或缺前置条件：置 ERROR_INVALID_STATE，同样回 IDLE。
 void Axis::run_state_machine_loop() {
     for (;;) {
         // 若有新的状态请求，就据此组装任务链（task_chain_）

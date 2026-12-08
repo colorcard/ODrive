@@ -147,6 +147,16 @@ static float limitVel(const float vel_limit, const float vel_estimate, const flo
     return std::clamp(torque, Tmin, Tmax);
 }
 
+/*
+控制律总览（每个 8 kHz 周期执行一次）：
+  input_mode  决定给定怎么生成；
+  control_mode 决定启用哪几层反馈。
+  位置环：vel_des = vel_ff + pos_gain * (pos_setpoint - pos_estimate)
+  速度环：torque  = torque_ff + vel_gain * (vel_des - vel_estimate) + vel_integrator_torque
+  积分器：vel_integrator_torque += vel_integrator_gain * T_s * (vel_des - vel_estimate)
+  限幅顺序：vel_limit -> Tlim -> 积分抗饱和；输出 torque_output_。
+  单位：位置 turn，速度 turn/s，转矩 N·m；增益单位见 Config_t 的注释。
+*/
 // 由电流环按固定周期 current_meas_period 调用：读入编码器估计值，按 input_mode
 // 生成 setpoint，再依次经过位置环、速度环、限幅，最后输出转矩给定 torque_output_。
 bool Controller::update() {
@@ -297,14 +307,17 @@ bool Controller::update() {
         
     }
 
-    // 任何模式下都不允许给定超过限幅值，后面的环才不会追一个不可能达到的目标
+    // 先限速度给定，防止后面的环追一个不可能达到的目标。
+    // vel_setpoint_ 可能来自 PASSTHROUGH、VEL_RAMP、TRAP_TRAJ 或 POS_FILTER。
     if(config_.enable_vel_limit) {
         vel_setpoint_ = std::clamp(vel_setpoint_, -config_.vel_limit, config_.vel_limit);
     }
+    // Tlim 由 current_lim、母线电压和温度降额共同决定；转矩给定先做一次粗限幅。
     const float Tlim = axis_->motor_.max_available_torque();
     torque_setpoint_ = std::clamp(torque_setpoint_, -Tlim, Tlim);
 
-    // 位置环（级联外环）：位置误差 × pos_gain 得到速度修正量，叠加到速度前馈上
+    // 位置环（级联外环）：位置误差 × pos_gain 得到速度修正量，叠加到速度前馈上。
+    // 位置环只输出“速度给定”，不直接输出转矩；这样位置/速度/电流三层可以独立限幅。
     // TODO 这里用编码器位置还是 PLL 位置尚未定论，目前用 pos_estimate_*
     float gain_scheduling_multiplier = 1.0f;
     float vel_des = vel_setpoint_;
@@ -329,6 +342,7 @@ bool Controller::update() {
             pos_err = pos_setpoint_ - *pos_estimate_linear;
         }
 
+        // 位置 P 控制：pos_gain 的单位是 (turn/s)/turn，输出直接是速度修正量。
         vel_des += config_.pos_gain * pos_err;
         // 基于位置误差的 V 形增益调度：误差小于 gain_scheduling_width 时按比例降低速度环增益，
         // 减小到位保持时的抖动，但会牺牲一点小误差下的刚度
@@ -338,13 +352,14 @@ bool Controller::update() {
         }
     }
 
-    // 速度给定限幅：位置环输出同样不能超过 vel_limit
+    // 速度给定限幅：位置环输出同样不能超过 vel_limit。
     float vel_lim = config_.vel_limit;
     if (config_.enable_vel_limit) {
         vel_des = std::clamp(vel_des, -vel_lim, vel_lim);
     }
 
-    // 超速故障检查放在控制器里，和 vel_limit 共用同一套阈值，便于一致判断
+    // 超速故障检查放在控制器里，和 vel_limit 共用同一套阈值，便于一致判断。
+    // 注意：这是“实际速度”保护，不是给定限幅；阈值 = vel_limit * vel_limit_tolerance。
     if (config_.enable_overspeed_error) {  // 置 0 可关闭该检查
         if (!vel_estimate.has_value()) {
             set_error(ERROR_INVALID_ESTIMATE);
@@ -371,7 +386,8 @@ bool Controller::update() {
         //（或者干脆让控制器统一以转矩为单位工作）
     }
 
-    // 速度环：比例 + 积分，输出转矩
+    // 速度环：比例 + 积分，输出转矩。
+    // P 项提供瞬态刚度，I 项消除稳态误差；两者的单位分别是 N·m/(turn/s) 和 N·m/(turn/s·s)。
     float torque = torque_setpoint_;
 
     // 标定完成后齿槽补偿才生效：按当前角度查表，把保持转矩作为前馈加上去。
@@ -408,7 +424,8 @@ bool Controller::update() {
         torque = limitVel(config_.vel_limit, *vel_estimate, vel_gain, torque);
     }
 
-    // 转矩限幅：限制到电机当前可用的最大转矩（受 current_lim、母线电压等影响）
+    // 转矩限幅：限制到电机当前可用的最大转矩（受 current_lim、母线电压等影响）。
+    // 这里的 limited 标志还会用于速度积分器的抗饱和。
     bool limited = false;
     if (torque > Tlim) {
         limited = true;
@@ -419,7 +436,8 @@ bool Controller::update() {
         torque = -Tlim;
     }
 
-    // 速度积分器：是否累加取决于控制模式和是否已经饱和（抗积分饱和）
+    // 速度积分器：是否累加取决于控制模式和是否已经饱和（抗积分饱和）。
+    // 饱和时不再积分，并按 0.99 缓慢释放，避免退出饱和后严重过冲。
     if (config_.control_mode < CONTROL_MODE_VELOCITY_CONTROL) {
         // 纯转矩/电流模式不用速度积分，清零以免切回速度模式时带着旧值
         vel_integrator_torque_ = 0.0f;
@@ -446,8 +464,9 @@ bool Controller::update() {
     mechanical_power_ += config_.mechanical_power_bandwidth * current_meas_period * (torque * *vel_estimate * M_PI * 2.0f - mechanical_power_);
     electrical_power_ += config_.electrical_power_bandwidth * current_meas_period * (ideal_electrical_power - electrical_power_);
 
-    // 飞车（spinout）检测：机械功率为负说明在制动，而电功率却为正（还在往电机灌能量），
+    // 飞车（spinout）检测：机械功率为负说明在制动，而电功率却为正（还在往电机灌能量）。
     // 两者矛盾通常意味着转矩方向和实际转向不符，最常见的原因是编码器偏置标定错误。
+    // 两个功率都经过低通滤波，阈值可配置；触发后置 ERROR_SPINOUT_DETECTED 并 disarm。
     if (mechanical_power_ < config_.spinout_mechanical_power_threshold && electrical_power_ > config_.spinout_electrical_power_threshold) {
         set_error(ERROR_SPINOUT_DETECTED);
         return false;
