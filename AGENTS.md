@@ -12,7 +12,7 @@
 
 - `hardware/`：整理后的板卡原理图、数据手册、厂商固件和教程索引
 - `GUI/`：现代 Web GUI（v0.5.x/0.6.x），启动 `GUI/start.sh`，默认 <http://127.0.0.1:5001/>
-- `report/`：中文入门指南、固件分析与仿真计划（`.tex` 源文件和编译 PDF）
+- `report/`：中文固件分析、仿真计划与阅读指南（`.tex` 源文件和编译 PDF）
 - `analysis/`：上游模型/分析脚本（不包含报告源文件）
 - `output/`：本地测试日志、配置备份和工作文件
 
@@ -749,8 +749,7 @@ odrv0.axis0.controller.input_pos = pos + 1.0
 
 - `hardware/board/MKS-ODrive-V3.6-56V/schematic_v3.6.pdf`（确认 500 µΩ 采样电阻、板级接口）
 - `hardware/vendor-firmware/v3.6-56V/ODriveFirmware_v3.6-56V.elf`（厂商固件）
-- `report/odrive_beginner_guide.tex`（新手入门：接线、启动、状态机、校准、控制环）
-- `report/odrive_firmware_analysis.tex`（固件架构、启动、保护与构建矩阵）
+- `report/odrive_firmware_analysis.tex`（阅读指南、固件架构、启动、保护与构建矩阵）
 - `report/odrive_simulation_plan.tex`（后续仿真/台架验证计划）
 
 ---

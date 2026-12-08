@@ -3,9 +3,20 @@
 \usepackage[top=20mm,bottom=20mm,hmargin=23mm]{geometry}
 \usepackage{amsmath,amssymb,booktabs,tabularx,longtable,array}
 \usepackage{xcolor}
+\usepackage{graphicx}
+\usepackage{float}
 \usepackage{hyperref}
 \usepackage{tikz}
-\usetikzlibrary{arrows.meta}
+\usetikzlibrary{arrows.meta,positioning,shapes.geometric,calc,fit}
+\tikzset{
+  guidebox/.style={draw=navy!60, fill=navy!6, rounded corners=2pt, align=center,
+    minimum height=0.85cm, inner sep=3pt, text=navy},
+  guidewide/.style={guidebox, text width=4.3cm, font=\small},
+  guidestate/.style={guidebox, minimum width=3.5cm, font=\small},
+  guidediamond/.style={guidebox, shape=diamond, aspect=2.2, inner sep=1pt, font=\small},
+  guidearrow/.style={draw=navy!75, line width=0.7pt, -{Latex[length=2mm]}},
+  guidedash/.style={guidearrow, dashed}
+}
 \usepackage[font=small,labelfont=bf]{caption}
 \definecolor{navy}{HTML}{173653}
 \hypersetup{unicode,colorlinks,linkcolor=navy,urlcolor=navy,pdftitle={ODrive v3.x 固件代码分析}}
@@ -32,7 +43,190 @@
 \end{abstract}
 
 \setcounter{tocdepth}{1}
+\begingroup
+\small
 \tableofcontents
+\endgroup
+\clearpage
+
+\section{阅读指南与系统总览}
+\label{sec:guide}
+
+这份报告同时面向第一次接触 ODrive 的读者和需要核对源码细节的读者。建议不要从第一页逐行读到尾，
+而是按目标选择路径：先建立“系统怎么连、上电做什么、控制环分几层”的直觉，再进入状态机、
+控制律和 FOC 的公式与源码。
+
+\subsection{三条阅读路径}
+\begin{table}[H]
+\centering
+\small
+\caption{按目标选择阅读路径。}
+\label{tab:reading-paths}
+\begin{tabularx}{\linewidth}{@{}P{.16\linewidth}P{.30\linewidth}Y@{}}
+\toprule
+读者 & 先读 & 目标 \\
+\midrule
+第一次上手 & 1.2、1.3、4.2、4.3、5.1--5.5、附录 A & 建立系统直觉，完成接线、校准和第一次闭环 \\
+调试/排障 & 4.2、4.3、5.6、6、附录 B & 定位状态、限幅、错误和电源问题 \\
+源码/算法 & 2、3、4、5 & 对照源码理解启动、时序、控制律和 FOC \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsection{系统总览}
+这台设备可以看成四段：Mac 通过 USB 下命令；ODrive 把 12~V 直流变成三相 PWM；
+电机把电能变成转矩；编码器把转子位置反馈回 ODrive，形成闭环。
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[font=\small, node distance=1.1cm and 1.5cm]
+  \node[guidebox] (pc) {Mac / PC\\VS Code、GUI、odrivetool};
+  \node[guidebox, right=of pc] (odrive) {ODrive v3.6-56V\\STM32F405 + DRV8301};
+  \node[guidebox, right=of odrive] (motor) {SUNNYSKY X2212\\12N14P，7 对极};
+  \node[guidebox, below=of odrive] (psu) {12V 电源\\限流 1.8A};
+  \node[guidebox, below=of motor] (enc) {MKS FocEncoder\\TLE5012B，ABZ\\5V/A/B/Z/GND};
+  \draw[guidearrow] (pc) -- node[above]{USB} (odrive);
+  \draw[guidearrow] (odrive) -- node[above]{U/V/W} (motor);
+  \draw[guidearrow] (psu) -- node[right]{DC} (odrive);
+  \draw[guidearrow] (enc.west) -- ++(-0.55,0) |- (odrive.south east);
+  \draw[guidedash] (motor) -- node[right]{磁铁随转子转} (enc);
+\end{tikzpicture}
+\caption{系统总览：Mac 通过 USB 控制 ODrive，ODrive 驱动电机，编码器反馈位置。}
+\label{fig:guide-system}
+\end{figure}
+
+实际接线时先只接 12~V、USB、电机和编码器；制动电阻先不接。编码器接好后先用手转一圈，
+确认计数正常，再上电做闭环。
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[font=\small]
+  \node[guidebox] (psu) at (0,2) {12V 电源\\+ / --};
+  \node[guidebox] (odrive) at (4.5,2) {ODrive\\DC+ / DC--};
+  \node[guidebox] (motor) at (9,2) {电机\\U / V / W};
+  \node[guidebox] (pc) at (0,-1.5) {Mac\\USB};
+  \node[guidebox] (enc) at (9,-1.5) {编码器\\5V A B Z GND};
+  \draw[guidearrow] (psu) -- node[above]{12V} (odrive);
+  \draw[guidearrow] (odrive) -- node[above]{三相} (motor);
+  \draw[guidearrow] (pc.north) -- (pc.north |- odrive.south)
+    -- node[below,pos=0.5]{USB} (odrive.south west);
+  \draw[guidearrow] (enc.north) -- (enc.north |- odrive.south)
+    -- node[below,pos=0.5]{J4} (odrive.south east);
+  \draw[guidedash] (motor.south) -- node[right]{磁铁/轴} (enc.north);
+\end{tikzpicture}
+\caption{最小接线：电源、USB、电机、编码器。制动电阻先不接。}
+\label{fig:guide-wiring}
+\end{figure}
+
+接线要点：
+\begin{itemize}
+  \item \code{DC+}/\code{DC--}：接 12~V 电源，注意极性；上电打火是电容充电，正常。
+  \item \code{M0 U/V/W}：接电机三相，线序任意；对调两根可反转，反转后要重新校准。
+  \item \code{J4}：编码器 5V/A/B/Z/GND；编码器是 5~V 供电，不要接 3.3~V，不要带电插拔。
+  \item \code{USB}：接 Mac；ODrive 的 USB 不供电，必须同时接 DC 电源。
+  \item \code{AUX}：制动电阻（可选）；不接时把 \code{dc_max_negative_current} 设保守。
+\end{itemize}
+
+\subsection{软件分层}
+看代码前先知道每一层负责什么。越往下越接近硬件，越往上越接近用户；改不同的问题要去不同层找。
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[font=\small, node distance=0.42cm]
+  \node[guidewide] (app) {上位机\\GUI / odrivetool};
+  \node[guidewide, below=of app] (comm) {通信层\\USB、Fibre/libodrive、CAN};
+  \node[guidewide, below=of comm] (axis) {轴状态机\\校准、IDLE、闭环切换};
+  \node[guidewide, below=of axis] (ctrl) {控制器\\位置环、速度环、转矩限幅};
+  \node[guidewide, below=of ctrl] (motor) {电机控制\\转矩 $\to$ $i_d,i_q$、电流限幅};
+  \node[guidewide, below=of motor] (foc) {FOC / SVM\\Clarke、Park、电流 PI、PWM};
+  \node[guidewide, below=of foc] (plant) {功率级与电机\\三相电流、转子位置};
+  \draw[guidearrow] (app) -- (comm);
+  \draw[guidearrow] (comm) -- (axis);
+  \draw[guidearrow] (axis) -- (ctrl);
+  \draw[guidearrow] (ctrl) -- (motor);
+  \draw[guidearrow] (motor) -- (foc);
+  \draw[guidearrow] (foc) -- (plant);
+  \draw[guidedash] (plant.east) -- ++(1.1,0) |- node[right,pos=0.25]{编码器反馈} (ctrl.east);
+\end{tikzpicture}
+\caption{软件分层。越往下越接近硬件，越往上越接近用户。}
+\label{fig:guide-layers}
+\end{figure}
+
+\subsection{术语与符号}
+先建立直觉，再看公式。表中的“类比”只帮助记忆，不代替严格定义。
+
+\begin{table}[H]
+\centering
+\small
+\caption{常用术语的白话解释。}
+\label{tab:guide-terms}
+\begin{tabularx}{\linewidth}{@{}P{.17\linewidth}P{.40\linewidth}Y@{}}
+\toprule
+词 & 白话解释 & 类比/单位 \\
+\midrule
+FOC & 把三相电流拆成“励磁”和“转矩”两个直流量来控制 & 把旋转的力拆成两个方向 \\
+PWM & 快速开关，用占空比模拟电压 & 快速开关灯，亮度看起来连续 \\
+电流环 & 控制“用多大力”，响应最快 & 肌肉 \\
+速度环 & 控制“转多快” & 小脑 \\
+位置环 & 控制“转到哪” & 大脑 \\
+编码器 & 测量转子位置和速度 & 眼睛 \\
+CPR & 转一圈编码器计多少个数 & 尺子的刻度数 \\
+极对数 & 电角度是机械角度的几倍 & X2212 为 7 \\
+状态机 & 设备当前处于哪个阶段 & 流程图的当前节点 \\
+校准 & 测量电机和编码器的偏差并保存 & 给尺子对零 \\
+闭环 & 根据反馈自动修正 & 看着目标调整方向 \\
+前馈 & 提前给出的补偿量，减小反馈环负担 & 预判 \\
+积分饱和 & 积分项越积越大，退出饱和后过冲 & 代码用衰减/限幅处理 \\
+死区 & 上下桥臂都关断的时间，防止直通 & 避免短路 \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsection{代码阅读地图}
+不要一上来从 \code{main.cpp} 第一行读到尾。按“启动 $\to$ 状态机 $\to$ 控制 $\to$ FOC”的顺序读，
+先看“谁调用谁”，再看每个函数内部的公式。
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[font=\small, node distance=0.5cm and 1.0cm]
+  \node[guidebox] (main) {\code{main.cpp}\\启动、8~kHz 调度};
+  \node[guidebox, right=of main] (board) {\code{board.cpp}\\定时器、ADC、PWM};
+  \node[guidebox, below=of main] (axis) {\code{axis.cpp}\\状态机、校准};
+  \node[guidebox, right=of axis] (ctrl) {\code{controller.cpp}\\位置/速度环};
+  \node[guidebox, below=of ctrl] (motor) {\code{motor.cpp}\\转矩/电流限幅};
+  \node[guidebox, right=of motor] (foc) {\code{foc.cpp}\\Clarke/Park/SVM};
+  \node[guidebox, below=of axis] (enc) {\code{encoder.cpp}\\PLL、电角度};
+  \draw[guidearrow] (main) -- (board);
+  \draw[guidearrow] (main) -- (axis);
+  \draw[guidearrow] (axis) -- (ctrl);
+  \draw[guidearrow] (ctrl) -- (motor);
+  \draw[guidearrow] (motor) -- (foc);
+  \draw[guidearrow] (axis) -- (enc);
+\end{tikzpicture}
+\caption{建议的代码阅读顺序。先看“谁调用谁”，再看每个函数内部的公式。}
+\label{fig:guide-code}
+\end{figure}
+
+\begin{table}[H]
+\centering
+\small
+\caption{每个文件一句话。除 \code{board.cpp} 在 \code{Firmware/Board/v3/} 外，其余都在
+\code{Firmware/MotorControl/} 下。}
+\label{tab:guide-files}
+\begin{tabularx}{\linewidth}{@{}P{.18\linewidth}Y@{}}
+\toprule
+文件 & 作用 \\
+\midrule
+\code{main.cpp} & 启动流程、8~kHz 控制调度、错误检查 \\
+\code{board.cpp} & 定时器、ADC、PWM、中断时序 \\
+\code{axis.cpp} & 轴状态机、校准流程、闭环进入/退出 \\
+\code{controller.cpp} & 输入模式、位置环、速度环、转矩限幅 \\
+\code{motor.cpp} & 转矩到电流、电流限幅、电压前馈 \\
+\code{foc.cpp} & Clarke/Park、电流 PI、逆 Park、SVM \\
+\code{encoder.cpp} & 编码器计数、PLL、电角度 \\
+\bottomrule
+\end{tabularx}
+\end{table}
 
 \section{基线、范围与证据}
 仓库说明公开固件面向 ODrive v3.x。本文以 \code{v3.6-56V} 为板级阅读基准，并追踪其他 v3.x 编译分支；实体板型号和实际运行配置未提供。构建表中列出 v3.1--v3.6 的不同电压变体，还留有 v4 条目，当前检出的 \code{Firmware/Board} 只有 v3 实现。涉及 GPIO、分流、电压分压、制动电阻默认值和 OTP 的结论以对应板版为准。\src{README.md}{1}；\src{Firmware/Tupfile.lua}{314}；\src{Firmware/Board/v3/Inc/board.h}{23}
@@ -57,6 +251,34 @@
 
 \subsection{启动顺序与配置}
 汇编阶段先执行早期启动检查。C++ 入口读取 UID 生成通信序列号，随后执行 \code{system_init()}，按 \code{start_load}、\code{read}、\code{finish_load}、\code{apply} 的顺序加载配置。加载校验或应用失败会清成默认配置并再次应用。板级初始化和 GPIO 复用依赖配置。RTOS 启动任务依次建立 USB、通用 ADC、通信、PWM 输入、绝对编码器片选和驱动/编码器配置，然后启动 PWM/ADC 与模拟输入任务。程序检查双电机的电流测量是否就绪，最多执行约 2 秒的等待循环，随后启动两个轴状态机任务并设置 \code{fully_booted}。这个标志代表启动任务完成，电机校准和闭环准入仍由轴状态决定。\src{Firmware/MotorControl/main.cpp}{519}；\src{Firmware/MotorControl/main.cpp}{597}；\src{Firmware/MotorControl/main.cpp}{643}
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[font=\small, node distance=0.38cm]
+  \node[guidebox] (power) {上电 / 复位};
+  \node[guidebox, below=of power] (init) {板级初始化\\时钟、GPIO、ADC、PWM、USB};
+  \node[guidebox, below=of init] (cfg) {加载配置\\NVM / 默认值};
+  \node[guidebox, below=of cfg] (pwm) {启动 PWM / ADC\\8~kHz 控制链开始运行};
+  \node[guidebox, below=of pwm] (thread) {启动轴状态机线程};
+  \node[guidebox, below=of thread] (start) {\code{STARTUP_SEQUENCE}};
+  \node[guidediamond, below=of start] (cal) {\code{startup_*} 标志?};
+  \node[guidebox, below left=0.9cm and 0.6cm of cal] (do) {执行校准 / 寻 index};
+  \node[guidebox, below right=0.9cm and 0.6cm of cal] (skip) {跳过};
+  \node[guidebox, below=1.6cm of cal] (idle) {\code{IDLE}（等待新命令）};
+  \draw[guidearrow] (power) -- (init);
+  \draw[guidearrow] (init) -- (cfg);
+  \draw[guidearrow] (cfg) -- (pwm);
+  \draw[guidearrow] (pwm) -- (thread);
+  \draw[guidearrow] (thread) -- (start);
+  \draw[guidearrow] (start) -- (cal);
+  \draw[guidearrow] (cal) -- node[above left]{是} (do);
+  \draw[guidearrow] (cal) -- node[above right]{否} (skip);
+  \draw[guidearrow] (do) |- (idle);
+  \draw[guidearrow] (skip) |- (idle);
+\end{tikzpicture}
+\caption{上电启动流程。默认配置下所有 \code{startup_*} 为 false，所以直接到 \code{IDLE}。}
+\label{fig:guide-boot}
+\end{figure}
 
 \subsection{板级资源、板版差异与 Flash 布局}
 \noindent\begin{tabularx}{\linewidth}{@{}P{.21\linewidth}YY@{}}
@@ -201,6 +423,21 @@ DRV8301 由可请求量程选取 10、20、40 或 80 倍增益。软件电流能
 \end{tabularx}
 \end{table}
 
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[font=\small]
+  \node[guidestate] (cal) at (0,3.2) {校准状态\\4 / 7 / 3};
+  \node[guidestate] (idle) at (0,0) {\code{IDLE} (1)};
+  \node[guidestate] (closed) at (0,-3.2) {\code{CLOSED_LOOP} (8)};
+  \draw[guidearrow] (idle) -- node[right]{\code{requested=4/7/3}} (cal);
+  \draw[guidearrow] (cal) -- node[left]{完成/失败} (idle);
+  \draw[guidearrow] (idle) -- node[right]{\code{requested=8}} (closed);
+  \draw[guidearrow] (closed) -- node[left]{\code{requested=1}/故障} (idle);
+\end{tikzpicture}
+\caption{常用状态转移的简化图。完整状态值见表~\ref{tab:axis-states}；校准状态包括 4/7/3。}
+\label{fig:guide-state}
+\end{figure}
+
 任务链的展开与执行规则如下：
 \begin{itemize}
   \item 新请求到来时，状态机先按请求类型拼接 \code{task_chain_}，再把 \code{requested_state_} 清为
@@ -284,6 +521,33 @@ DRV8301 由可请求量程选取 10、20、40 或 80 倍增益。软件电流能
 \code{CLOSED_LOOP_CONTROL}；小幅度给定验证后回到 \code{IDLE}。不需要每次重复
 \code{MOTOR_CALIBRATION}，因为 \code{motor.config.pre_calibrated} 已为 true。
 
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[font=\small, node distance=0.35cm]
+  \node[guidebox] (check) {连接检查\\\code{vbus} / \code{hw} / \code{fw}};
+  \node[guidediamond, below=of check] (cpr) {手转一圈\\CPR 正确?};
+  \node[guidebox, below=of cpr] (motor) {电机校准（首次/换硬件）};
+  \node[guidebox, below=of motor] (enc) {编码器偏置校准};
+  \node[guidediamond, below=of enc] (ready) {\code{is_ready}?};
+  \node[guidebox, below=of ready] (closed) {进入闭环};
+  \node[guidebox, below=of closed] (move) {小幅度移动、检查错误/温度};
+  \node[guidebox, right=0.8cm of cpr] (fixcpr) {修改 \code{cpr}};
+  \node[guidebox, right=0.8cm of ready] (fixenc) {检查磁铁/接线};
+  \draw[guidearrow] (check) -- (cpr);
+  \draw[guidearrow] (cpr) -- node[left]{是} (motor);
+  \draw[guidearrow] (cpr) -- node[above]{否} (fixcpr);
+  \draw[guidearrow] (fixcpr) |- (cpr);
+  \draw[guidearrow] (motor) -- (enc);
+  \draw[guidearrow] (enc) -- (ready);
+  \draw[guidearrow] (ready) -- node[left]{是} (closed);
+  \draw[guidearrow] (ready) -- node[above]{否} (fixenc);
+  \draw[guidearrow] (fixenc) |- (ready);
+  \draw[guidearrow] (closed) -- (move);
+\end{tikzpicture}
+\caption{第一次校准流程。CPR 或 \code{is_ready} 不通过时，先修硬件/参数，不要硬进闭环。}
+\label{fig:guide-calibration}
+\end{figure}
+
 \subsubsection{匀速转动与状态机的关系}
 
 “匀速转动”不是 \code{AxisState} 的一个值，而是 \code{CLOSED_LOOP_CONTROL}（8）内部的
@@ -307,20 +571,20 @@ DRV8301 由可请求量程选取 10、20、40 或 80 倍增益。软件电流能
 \end{tabularx}
 \end{table}
 
-\begin{figure}[htbp]
+\begin{figure}[H]
 \centering
-\begin{tikzpicture}[font=\small, every node/.style={text=navy},
-    box/.style={draw=navy!65, rounded corners, minimum height=0.85cm, align=center},
-    flow/.style={draw=navy!65, -{Latex[length=2mm]}}]
-  \node[box, minimum width=2.6cm] (idle) at (0,0) {\code{IDLE} (1)};
-  \node[box, minimum width=4.6cm] (closed) at (7.2,0) {\code{CLOSED_LOOP_CONTROL} (8)};
-  \draw[flow] (idle) -- node[above]{\code{requested_state=8}} (closed);
-  \draw[flow] (closed) to[bend left=22] node[below]{\code{requested_state=1} 或故障} (idle);
-  \node[align=left] at (7.2,-1.45) {
-    \code{control_mode=2}\\
-    \code{input_mode=2}\\
-    \code{input_vel=0.5}
-  };
+\begin{tikzpicture}[font=\small, node distance=0.35cm]
+  \node[guidestate] (idle) {\code{IDLE} (1)};
+  \node[guidewide, below=of idle] (cal) {编码器偏置校准};
+  \node[guidewide, below=of cal] (mode) {速度模式\\\code{control_mode=2}\\\code{input_mode=2}};
+  \node[guidestate, below=of mode] (closed) {\code{CLOSED_LOOP} (8)};
+  \node[guidewide, below=of closed] (run) {\code{input_vel=0.3}\\速度上升};
+  \node[guidewide, below=of run] (stop) {\code{input_vel=0}\\回 \code{IDLE}};
+  \draw[guidearrow] (idle) -- (cal);
+  \draw[guidearrow] (cal) -- (mode);
+  \draw[guidearrow] (mode) -- (closed);
+  \draw[guidearrow] (closed) -- (run);
+  \draw[guidearrow] (run) -- (stop);
 \end{tikzpicture}
 \caption{匀速转动的状态机路径。速度模式不新增 \code{AxisState}，只是在状态 8 内切换控制层。}
 \label{fig:velocity-state}
@@ -455,6 +719,30 @@ odrv0.axis0.requested_state = AXIS_STATE_IDLE
 \bottomrule
 \end{tabularx}
 \end{table}
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[font=\small, node distance=0.35cm and 0.42cm]
+  \node[guidebox, text width=2.1cm] (input) {输入模式\\给定};
+  \node[guidebox, text width=2.1cm, right=of input] (pos) {位置环\\P};
+  \node[guidebox, text width=2.1cm, right=of pos] (vel) {速度环\\PI};
+  \node[guidebox, text width=2.1cm, right=of vel] (lim) {转矩限幅\\$T_{\max}$};
+  \node[guidebox, text width=2.1cm, right=of lim] (cur) {转矩 $\to$ 电流\\$i_q^*=\tau/K_t$};
+  \node[guidebox, text width=2.4cm, right=of cur] (foc) {电流环 + FOC\\SVM $\to$ PWM};
+  \node[guidebox, text width=2.1cm, below=of vel] (enc) {编码器\\位置/速度};
+  \node[guidebox, text width=2.1cm, below=of foc] (meas) {电流采样\\Clarke/Park};
+  \draw[guidearrow] (input) -- (pos);
+  \draw[guidearrow] (pos) -- (vel);
+  \draw[guidearrow] (vel) -- (lim);
+  \draw[guidearrow] (lim) -- (cur);
+  \draw[guidearrow] (cur) -- (foc);
+  \draw[guidearrow] (enc) -- (vel);
+  \draw[guidearrow] (enc) -| (pos);
+  \draw[guidearrow] (meas) -- (foc);
+\end{tikzpicture}
+\caption{控制环信号流。位置环输出速度，速度环输出转矩，电流环输出 PWM。}
+\label{fig:guide-cascade}
+\end{figure}
 
 \subsection{执行顺序与状态机的关系}
 \code{control_loop_cb()} 是 8~kHz 实时链的总调度器；\code{Axis::run_state_machine_loop()}
@@ -595,6 +883,28 @@ $p$ 是极对数。代码使用单一的 \code{phase_inductance}，强凸极电�
 \src{Firmware/MotorControl/motor.cpp}{523}
 
 \subsection{电流环、Park 变换与 SVM}
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[font=\small, node distance=0.35cm]
+  \node[guidewide] (abc) {三相电流\\$i_a,i_b,i_c$};
+  \node[guidewide, below=of abc] (clarke) {Clarke 变换\\$i_\alpha,i_\beta$};
+  \node[guidewide, below=of clarke] (park) {Park 变换\\$i_d,i_q$};
+  \node[guidewide, below=of park] (pi) {电流 PI\\$v_d,v_q$};
+  \node[guidewide, below=of pi] (invpark) {逆 Park\\$v_\alpha,v_\beta$};
+  \node[guidewide, below=of invpark] (svm) {SVM\\三相占空比};
+  \node[guidebox, right=1.1cm of park] (enc) {编码器\\$\theta_e$};
+  \draw[guidearrow] (abc) -- (clarke);
+  \draw[guidearrow] (clarke) -- (park);
+  \draw[guidearrow] (park) -- (pi);
+  \draw[guidearrow] (pi) -- (invpark);
+  \draw[guidearrow] (invpark) -- (svm);
+  \draw[guidearrow] (enc) -- (park);
+  \draw[guidearrow] (enc) |- (invpark);
+\end{tikzpicture}
+\caption{FOC 信号流：三相 $\to$ $\alpha\beta$ $\to$ $dq$ $\to$ PI $\to$ 逆 Park $\to$ SVM。}
+\label{fig:guide-foc}
+\end{figure}
+
 两分流重建后，Clarke 变换为
 \[
  i_\alpha=i_a,\qquad i_\beta=\frac{i_b-i_c}{\sqrt{3}}.
@@ -814,5 +1124,73 @@ R9 & I2C 的设备端服务是空壳，板上存在配置和初始化入口。 &
 \bottomrule
 \end{longtable}
 \src{Firmware/Board/v3/board.cpp}{548}；\src{Firmware/MotorControl/controller.cpp}{223}；\src{Firmware/MotorControl/controller.cpp}{331}；\src{Firmware/MotorControl/controller.cpp}{422}；\src{Firmware/MotorControl/low_level.cpp}{322}；\src{Firmware/communication/can/can_simple.cpp}{58}；\src{Firmware/MotorControl/nvm_config.hpp}{146}
+
+\appendix
+\section{第一次上手检查清单}
+\label{app:checklist}
+
+按顺序打勾，任何一项不通过都先停下来排查，不要直接加大电流或反复校准。
+
+\begin{enumerate}
+  \item 12~V 电源，限流 1.8~A，电机空载、轴可自由转动。
+  \item USB 能连上，\code{vbus_voltage} 约 12~V，\code{hw_version} 为 3.6/56。
+  \item 编码器 5~V/A/B/GND 接线正确，手转一圈 \code{shadow_count} 约 $\pm16384$。
+  \item \code{pole_pairs=7}，\code{cpr=16384}，\code{current_lim} 先保守。
+  \item 电机校准无错误，\code{phase_resistance} 约 0.1~$\Omega$。
+  \item 编码器偏置校准后 \code{encoder.is_ready=True}。
+  \item 进入闭环后先给 0.1 圈，确认方向、声音、电流正常。
+  \item 运行 1--2 分钟，FET 和电机温度正常，无错误。
+  \item 改过参数后 \code{save_configuration()}，重启再验证。
+\end{enumerate}
+
+标准上电顺序：
+
+\begin{quote}
+\small
+\begin{verbatim}
+# 1. 编码器偏置校准（无 index，每次上电都要做）
+odrv0.axis0.requested_state = AXIS_STATE_ENCODER_OFFSET_CALIBRATION
+# 等待 current_state 回到 1，encoder.is_ready == True
+
+# 2. 进入闭环
+odrv0.axis0.requested_state = AXIS_STATE_CLOSED_LOOP_CONTROL
+
+# 3. 小幅度位置测试
+pos = odrv0.axis0.encoder.pos_estimate
+odrv0.axis0.controller.input_pos = pos + 0.1
+
+# 4. 检查并退出
+dump_errors(odrv0)
+odrv0.axis0.requested_state = AXIS_STATE_IDLE
+\end{verbatim}
+\end{quote}
+
+\section{常见错误与优先检查}
+\label{app:errors}
+
+\begin{table}[H]
+\centering
+\small
+\caption{常见现象和优先检查项。}
+\label{tab:app-errors}
+\begin{tabularx}{\linewidth}{@{}P{.30\linewidth}Y@{}}
+\toprule
+现象/错误 & 优先检查 \\
+\midrule
+\code{shadow_count} 不变 & 编码器 5V/A/B/GND、磁铁、线序、J4 \\
+\code{ERROR_CPR_POLEPAIRS_MISMATCH} & \code{cpr}、\code{pole_pairs}、磁铁是否打滑 \\
+\code{ERROR_PHASE_RESISTANCE_OUT_OF_RANGE} & 相线、\code{calibration_current}、电机是否卡住 \\
+\code{ERROR_INVALID_STATE} & 是否先做了电机校准/编码器偏置校准 \\
+\code{OVERSPEED} & \code{vel_limit}、轨迹速度、增益是否过大 \\
+\code{CONTROL_DEADLINE_MISSED} & 控制周期是否被拖慢、电源是否跌落 \\
+\code{encoder.is_ready=False} & 编码器偏置校准是否完成、磁铁是否偏心 \\
+\code{ERROR_DRV_FAULT} & 门驱供电、过流、短路、散热 \\
+母线欠压/过压 & 电源限流、\code{dc_bus_undervoltage_trip_level}、\code{dc_bus_overvoltage_trip_level} \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+最后再强调一次：X2212 只适合 2--4S，最高约 16.8~V，\textbf{不要通 56~V}；
+不要带电插拔电机或编码器；校准前确认电机固定、轴可自由转动、电源限流合适。
 
 \end{document}
