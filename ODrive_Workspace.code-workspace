@@ -13,7 +13,10 @@
 			"path": "analysis"
 		},
 		{
-			"path": "Arduino"
+			"path": "hardware"
+		},
+		{
+			"path": "report"
 		},
 		{
 			"path": "GUI"

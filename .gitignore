@@ -60,5 +60,17 @@ GUI/dist_electron
 GUI/node_modules
 GUI/build
 
+# Local build directory (the firmware build lives in Firmware/build)
+/build/
+
+# Local test logs, configuration backups and work files
+/output/
+
+# Vendor repository, kept as a nested Git repository for reference
+/ODrive-MKS/
+
+# OS metadata
+.DS_Store
+
 docs/reStructuredText/_build/
 tools/odrive-cansimple.ini
