@@ -165,7 +165,7 @@ export class DeviceSocket {
       }, timeoutMs)
       this.pending.set(id, { resolve, reject, timer })
       try {
-        this._send({ action, id, ...payload })
+        this._send({ ...payload, action, id })
       } catch (err) {
         clearTimeout(timer)
         this.pending.delete(id)

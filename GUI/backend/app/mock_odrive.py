@@ -74,6 +74,95 @@ _SEED_BY_LINE: Dict[int, Dict[str, Any]] = {
     },
 }
 
+
+_WORKBENCH_SEED = {
+    "config.dc_bus_overvoltage_trip_level": 15.0,
+    "config.dc_bus_undervoltage_trip_level": 9.0,
+    "axis0.motor.config.current_lim": 1.0,
+    "axis0.motor.config.torque_constant": 0.008439,
+    "axis0.motor.config.phase_resistance": 0.115,
+    "axis0.motor.config.phase_inductance": 0.0000155,
+    "axis0.motor.config.current_control_bandwidth": 1300.0,
+    "axis0.motor.config.requested_current_range": 25.0,
+    "axis0.motor.is_calibrated": True,
+    "axis0.motor.is_armed": False,
+    "axis1.motor.is_armed": False,
+    "axis0.encoder.is_ready": True,
+    "axis0.encoder.config.bandwidth": 1300.0,
+    "axis0.encoder.config.cpr": 16384,
+    "axis0.controller.config.control_mode": 3,
+    "axis0.controller.config.input_mode": 5,
+    "axis0.controller.config.vel_limit": 2.0,
+    "axis0.controller.config.vel_limit_tolerance": 1.2,
+    "axis0.controller.config.enable_vel_limit": True,
+    "axis0.controller.config.enable_overspeed_error": True,
+    "axis0.controller.config.pos_gain": 280.0,
+    "axis0.controller.config.vel_gain": 0.005,
+    "axis0.controller.config.vel_integrator_gain": 0.001,
+    "axis0.trap_traj.config.vel_limit": 0.2,
+    "axis0.trap_traj.config.accel_limit": 0.1,
+    "axis0.trap_traj.config.decel_limit": 0.1,
+    "axis0.controller.input_pos": 0.0,
+    "axis0.controller.input_vel": 0.0,
+    "axis0.controller.input_torque": 0.0,
+    "axis0.config.watchdog_timeout": 0.0,
+    "axis0.config.enable_watchdog": False,
+    "axis0.config.enable_step_dir": False,
+    "axis0.config.enable_sensorless_mode": False,
+    "axis0.controller.config.circular_setpoints": False,
+    "error": 0, "axis0.error": 0, "axis0.motor.error": 0,
+    "axis0.encoder.error": 0, "axis0.controller.error": 0,
+}
+
+
+def _simulated_motion(store):
+    start = store["__last_pos"]
+    if store["axis0.current_state"] != 8:
+        return start, 0.0, True
+    target = store["axis0.controller.input_pos"]
+    distance = target - start
+    vmax = max(0.001, store["axis0.trap_traj.config.vel_limit"])
+    accel = max(0.001, store["axis0.trap_traj.config.accel_limit"])
+    decel = max(0.001, store["axis0.trap_traj.config.decel_limit"])
+    speed = min(vmax, math.sqrt(2 * abs(distance) / (1 / accel + 1 / decel)))
+    if speed == 0:
+        return target, 0.0, True
+    ramp = speed / accel
+    brake = speed / decel
+    cruise = max(0, abs(distance) / speed - (ramp + brake) / 2)
+    t = time.monotonic() - store["__move_start"]
+    direction = 1 if distance > 0 else -1
+    if t < ramp:
+        return start + direction * accel * t * t / 2, direction * accel * t, False
+    if t < ramp + cruise:
+        return start + direction * speed * (t - ramp / 2), direction * speed, False
+    remaining = ramp + cruise + brake - t
+    if remaining > 0:
+        return target - direction * decel * remaining * remaining / 2, direction * decel * remaining, False
+    return target, 0.0, True
+
+
+def _axis0_value(path, store):
+    if path == "vbus_voltage":
+        return round(12.0 + .02 * math.sin(time.monotonic()), 4)
+    if path not in ("axis0.encoder.pos_estimate", "axis0.encoder.vel_estimate", "axis0.encoder.shadow_count",
+                    "axis0.controller.pos_setpoint", "axis0.controller.vel_setpoint", "axis0.controller.trajectory_done",
+                    "axis0.motor.current_control.Iq_setpoint", "axis0.motor.current_control.Iq_measured"):
+        return None
+    pos, vel, done = _simulated_motion(store)
+    error = 0.002 * math.sin(time.monotonic() * 20) * min(1, abs(vel) * 10)
+    iq = 2 * vel
+    return {
+        "axis0.encoder.pos_estimate": pos - error,
+        "axis0.encoder.vel_estimate": vel,
+        "axis0.encoder.shadow_count": round((pos - error) * 16384),
+        "axis0.controller.pos_setpoint": pos,
+        "axis0.controller.vel_setpoint": vel,
+        "axis0.controller.trajectory_done": done,
+        "axis0.motor.current_control.Iq_setpoint": iq,
+        "axis0.motor.current_control.Iq_measured": iq + .1 * math.sin(time.monotonic() * 2 * math.pi * 30),
+    }[path]
+
 # Commands that report success on the real device.
 _TRUE_COMMANDS = {"save_configuration", "erase_configuration"}
 
@@ -123,11 +212,18 @@ def _expand_axes(path: str) -> Iterable[str]:
 class _MockCommand:
     """Callable stand-in for an ODrive method."""
 
-    def __init__(self, path: str):
+    def __init__(self, path: str, store):
         self._path = path
+        self._store = store
 
     def __call__(self, *args, **kwargs) -> Any:
         leaf = self._path.rsplit(".", 1)[-1]
+        if leaf == "clear_errors":
+            for key in ("error", "axis0.error", "axis0.motor.error", "axis0.encoder.error", "axis0.controller.error"):
+                self._store[key] = 0
+        if leaf == "save_configuration":
+            self._store["__boot"] = time.monotonic()
+            self._store["axis0.encoder.is_ready"] = False
         if leaf in _TRUE_COMMANDS:
             return True
         return None
@@ -153,6 +249,12 @@ class _MockNode:
         prefix = object.__getattribute__(self, "_prefix")
         path = self._path(name)
         # Animated live telemetry (read-only) so charts/dashboard move in mock mode.
+        if path == "system_stats.uptime":
+            return int(1000 * (time.monotonic() - store["__boot"]))
+        if store.get("fw_version_minor") == 5:
+            measurement = _axis0_value(path, store)
+            if measurement is not None:
+                return measurement
         animated = _animated_value(path)
         if animated is not None:
             return animated
@@ -173,11 +275,16 @@ class _MockNode:
                 # Sequence finished -> settle back to IDLE.
                 store[f"{prefix}.__calib_sched"] = None
                 store[path] = _AXIS_IDLE
+                store[f"{prefix}.motor.is_armed"] = False
+                if any(st == 7 for st, _ in sched):
+                    store[f"{prefix}.encoder.is_ready"] = True
+                if any(st == 4 for st, _ in sched):
+                    store[f"{prefix}.motor.is_calibrated"] = True
                 return _AXIS_IDLE
         if path in store:
             return store[path]
         if path in commands:
-            return _MockCommand(path)
+            return _MockCommand(path, store)
         # Unknown leaf -> treat as a branch so deeper resolution keeps working.
         return _MockNode(store, commands, path)
 
@@ -192,10 +299,17 @@ class _MockNode:
     def __setattr__(self, name: str, value: Any) -> None:
         store = object.__getattribute__(self, "_store")
         prefix = object.__getattribute__(self, "_prefix")
-        store[self._path(name)] = value
+        path = self._path(name)
+        if path == "axis0.controller.input_pos" and store["axis0.current_state"] == 8:
+            store["__last_pos"] = _simulated_motion(store)[0]
+            store["__move_start"] = time.monotonic()
+        store[path] = value
         # A requested_state drives the simulated axis state machine.
         if name == "requested_state" and prefix:
             seq = _CALIB_SEQUENCES.get(value)
+            store[f"{prefix}.motor.is_armed"] = bool(seq or value == 8)
+            if value == 1 and prefix == "axis0":
+                store["__last_pos"] = _simulated_motion(store)[0]
             if seq:
                 # Kick off a timed calibration choreography.
                 store[f"{prefix}.__calib_start"] = time.time()
@@ -251,7 +365,13 @@ class MockODrive(_MockNode):
         revision = 12 if fw_line == 6 else 6
         store.update(_COMMON_SEED)
         store.update(_SEED_BY_LINE.get(fw_line, {}))
+        if fw_line == 5:
+            store.update(_WORKBENCH_SEED)
+            commands.update(("clear_errors", "save_configuration"))
         store.update({
+            "__boot": time.monotonic(),
+            "__last_pos": 0.0,
+            "__move_start": time.monotonic(),
             "serial_number": 0x123456789ABC,
             "fw_version_major": 0,
             "fw_version_minor": fw_line,

@@ -1,13 +1,14 @@
+import io
 import json
 import logging
 from typing import Any, Dict, List
 
-from flask import Flask, jsonify, request, send_from_directory
+from flask import Flask, jsonify, request, send_file, send_from_directory
 from flask_cors import CORS
 from flask_sock import Sock
 
 from .constants import VERSION  # backend version tag
-from . import device_manager
+from . import device_manager, workbench
 from .api_reference import load_api_reference, reference_line
 from .paths import frontend_dist
 from .telemetry import telemetry_session
@@ -109,19 +110,8 @@ def create_app() -> Flask:
             return jsonify({"error": "writes must be non-empty list"}), 400
         try:
             odrv = device_manager.attach_or_get(serial)
-            results = []
             with device_manager.io_lock(serial):
-                for item in writes:
-                    path = item.get("path")
-                    value = item.get("value")
-                    if not path:
-                        results.append({"path": path, "status": "error", "error": "missing path"})
-                        continue
-                    try:
-                        device_manager.set_attr_value(odrv, path, value)
-                        results.append({"path": path, "status": "ok"})
-                    except Exception as e:
-                        results.append({"path": path, "status": "error", "error": str(e)})
+                results = workbench.write_batch(odrv, serial, writes)
             return jsonify(results)
         except Exception as e:
             log.exception("write failed for %s", serial)
@@ -146,11 +136,22 @@ def create_app() -> Flask:
         try:
             odrv = device_manager.attach_or_get(serial)
             with device_manager.io_lock(serial):
-                result = device_manager.invoke(odrv, path, args)
+                result = workbench.manual_command(odrv, serial, path, args)
             return jsonify({"path": path, "result": result})
         except Exception as e:
             log.exception("command failed: %s", path)
             return jsonify({"error": str(e), "path": path}), 400
+
+    @app.get("/api/devices/<serial>/runs/<run_id>/archive")
+    def download_run(serial, run_id):
+        try:
+            run = workbench.get_run(serial, run_id)
+            if not run.finished:
+                return jsonify({"error": "采集仍在运行"}), 409
+            return send_file(io.BytesIO(run.archive()), mimetype="application/zip",
+                             as_attachment=True, download_name=f"odrive-{run.kind}-{run.id[:8]}.zip")
+        except ValueError as exc:
+            return jsonify({"error": str(exc)}), 404
 
     @sock.route("/api/devices/<serial>/telemetry")
     def ws_telemetry(ws, serial):

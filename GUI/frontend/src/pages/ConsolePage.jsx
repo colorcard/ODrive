@@ -61,7 +61,7 @@ function stringify(value) {
 }
 
 export default function ConsolePage() {
-  const { read, write, command, saveConfiguration, logs, status } = useDevice()
+  const { read, write, command, stopAxis, logs, status } = useDevice()
   const [entries, setEntries] = useState([
     {
       id: 1,
@@ -134,13 +134,7 @@ export default function ConsolePage() {
       return
     }
     if (/^save_configuration\s*\(\s*\)$/i.test(text)) {
-      append('system', '正在保存配置。设备会重启，WebSocket 会短暂断开并在 5 秒后自动重连…')
-      try {
-        await saveConfiguration()
-        append('system', '保存命令已发送，等待设备重启。')
-      } catch (err) {
-        append('error', err?.message || String(err))
-      }
+      append('system', '请在参数配置页核对运行参数差异，再保存到 Flash。')
       return
     }
 
@@ -165,6 +159,11 @@ export default function ConsolePage() {
         return
       }
       try {
+        if (path === 'axis0.requested_state' && value === 1) {
+          await stopAxis()
+          append('output', '已读回轴空闲和断使能')
+          return
+        }
         const results = await write([{ path, value }], `命令台写入 ${path}`)
         const failed = results.find((item) => item.status !== 'ok')
         if (failed) append('error', `${path} 写入失败：${failed.error}`)

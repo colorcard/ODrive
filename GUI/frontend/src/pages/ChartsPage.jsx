@@ -8,16 +8,16 @@ import { fmt, toNumber, valueOf } from '../utils/format'
 import { describeAxisState } from '../utils/errors'
 
 const SERIES = [
-  { key: 'vbus', title: '母线电压', unit: 'V', color: '#1f6f9c', digits: 2 },
-  { key: 'iq', title: '相电流 Iq', unit: 'A', color: '#d96c0d', digits: 3 },
-  { key: 'vel', title: '轴速度', unit: 'turn/s', color: '#177a52', digits: 3 },
-  { key: 'pos', title: '轴位置', unit: 'turn', color: '#5b4b8a', digits: 4 },
-  { key: 'fet', title: 'FET 温度', unit: '°C', color: '#b3362a', digits: 1, domain: [0, 80] },
-  { key: 'ibus', title: '母线电流', unit: 'A', color: '#2a7f8f', digits: 3 },
+  { key: 'vbus', title: '母线电压', unit: 'V', color: '#616161', digits: 2 },
+  { key: 'iq', title: '相电流 Iq', unit: 'A', color: '#7c7c7c', digits: 3 },
+  { key: 'vel', title: '轴速度', unit: 'turn/s', color: '#626262', digits: 3 },
+  { key: 'pos', title: '轴位置', unit: 'turn', color: '#535353', digits: 4 },
+  { key: 'fet', title: 'FET 温度', unit: '°C', color: '#505050', digits: 1, domain: [0, 80] },
+  { key: 'ibus', title: '母线电流', unit: 'A', color: '#6e6e6e', digits: 3 },
 ]
 
-export default function ChartsPage() {
-  const { telemetry, history, lastUpdate, status } = useDevice()
+export default function ChartsPage({ onNavigate }) {
+  const { telemetry, history, lastUpdate, status, bench } = useDevice()
   const [paused, setPaused] = useState(false)
   const [frozen, setFrozen] = useState(null)
   const [now, setNow] = useState(Date.now())
@@ -31,9 +31,9 @@ export default function ChartsPage() {
   const stateInfo = describeAxisState(toNumber(valueOf(telemetry, LIVE.state)))
   const currentLim = toNumber(valueOf(telemetry, LIVE.currentLim)) ?? 1
   const samples = view.t.length
-  const seconds = Math.round(samples * 0.25)
+  const seconds = samples > 1 ? Math.round((view.t.at(-1) - view.t[0]) / 1000) : 0
   const age = lastUpdate ? now - lastUpdate : null
-  const stale = age !== null && age > 2000
+  const stale = age === null || age > 1600
 
   const domains = useMemo(
     () => ({
@@ -84,8 +84,8 @@ export default function ChartsPage() {
           <div className="eyebrow">遥测</div>
           <h2>实时趋势</h2>
           <p>
-            单条 WebSocket 以 4 Hz 采样，缓冲 {samples} 点，约 {seconds} 秒。
-            {stale && <span className="text-danger"> 数据已超过 2 秒未更新。</span>}
+            实时监看约 4 Hz，缓冲 {samples} 点，覆盖 {seconds} 秒。
+            {stale && <span className="text-danger"> 等待最新数据。</span>}
           </p>
         </div>
         <div className="chart-toolbar-actions">
@@ -98,13 +98,14 @@ export default function ChartsPage() {
           <Button variant="secondary" icon={Download} onClick={exportCsv} disabled={samples === 0}>
             导出 CSV
           </Button>
+          <Button variant="secondary" onClick={() => onNavigate('control')}>打开独立采集</Button>
         </div>
       </section>
 
       <div className="chart-summary">
         <div>
           <span>轴状态</span>
-          <strong>{stateInfo.label}</strong>
+          <strong>{bench.online ? stateInfo.label : '状态未知'}</strong>
         </div>
         <div>
           <span>母线电压</span>
@@ -112,7 +113,7 @@ export default function ChartsPage() {
         </div>
         <div>
           <span>Iq</span>
-          <strong>{fmt(toNumber(valueOf(telemetry, LIVE.iq)), 3)} A</strong>
+          <strong>{bench.running ? fmt(toNumber(valueOf(telemetry, LIVE.iq)), 3) : '—'} A</strong>
         </div>
         <div>
           <span>速度</span>

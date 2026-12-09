@@ -12,7 +12,7 @@ import ChartsPage from './pages/ChartsPage'
 import ConsolePage from './pages/ConsolePage'
 
 function Shell() {
-  const [page, setPage] = useState('dashboard')
+  const [page, setPage] = useState('control')
   const { serial, status, reconnect } = useDevice()
   const showBanner = serial && ['rebooting', 'offline', 'reconnecting'].includes(status)
 
@@ -24,7 +24,7 @@ function Shell() {
       case 'config':
         return <ConfigPage />
       case 'charts':
-        return <ChartsPage />
+        return <ChartsPage onNavigate={setPage} />
       case 'console':
         return <ConsolePage />
       default:
@@ -42,7 +42,7 @@ function Shell() {
             <RefreshCw size={15} />
             <span>
               {status === 'rebooting'
-                ? '配置已保存，设备正在重启。界面会在约 5 秒后自动重新连接。'
+                ? '正在等待设备重启，重连后核对 Flash 参数。'
                 : status === 'reconnecting'
                   ? 'USB 连接中断，正在自动重连…'
                   : '设备已离线。检查 DC 电源与 USB 数据线后重新连接。'}

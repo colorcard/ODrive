@@ -49,14 +49,13 @@ def serialize_device(odrv: Any) -> Dict[str, Any]:
         "fw_version_major": fw_major,
         "fw_version_minor": fw_minor,
         "fw_version_revision": fw_rev,
+        "mock": mock_enabled(),
     }
 
 
 def _resolve_attr(root: Any, dotted: str) -> Any:
     cur = root
     for part in dotted.split("."):
-        if not hasattr(cur, part):
-            raise AttributeError(f"Path segment '{part}' not found while resolving '{dotted}'")
         cur = getattr(cur, part)
     return cur
 
@@ -91,6 +90,19 @@ def invoke(root: Any, dotted: str, args: Iterable[Any]) -> Any:
     if not callable(func):
         raise TypeError(f"Attribute at '{dotted}' is not callable")
     return func(*list(args))
+
+
+def is_transport_error(exc: Exception) -> bool:
+    return isinstance(exc, (ConnectionError, TimeoutError)) or (
+        type(exc).__module__.startswith("odrive.")
+        and type(exc).__name__ in ("DeviceLostException", "TransportException")
+    )
+
+
+def forget(serial: str, odrv: Any) -> None:
+    with _device_lock:
+        if _device_index.get(serial) is odrv:
+            _device_index.pop(serial)
 
 
 def attach_or_get(serial: str) -> Any:

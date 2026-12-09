@@ -16,6 +16,7 @@ import { fmt, valueOf } from '../utils/format'
 import { LIVE } from '../utils/paths'
 
 const NAV = [
+  { group: '调试', items: [{ id: 'control', label: '电机工作台', icon: Gamepad2 }] },
   {
     group: '监控',
     items: [
@@ -26,7 +27,6 @@ const NAV = [
   {
     group: '控制',
     items: [
-      { id: 'control', label: '运动控制', icon: Gamepad2 },
       { id: 'config', label: '参数配置', icon: SlidersHorizontal },
     ],
   },
@@ -45,7 +45,7 @@ const STATUS_LABEL = {
 }
 
 export default function Sidebar({ page, onNavigate }) {
-  const { serial, status, devices, telemetry, reconnect, backendVersion } = useDevice()
+  const { serial, status, devices, telemetry, reconnect, backendVersion, bench, run } = useDevice()
   const [quitOpen, setQuitOpen] = useState(false)
   const [quitting, setQuitting] = useState(false)
   const [quitDone, setQuitDone] = useState(false)
@@ -116,17 +116,17 @@ export default function Sidebar({ page, onNavigate }) {
             variant="ghost"
             icon={RefreshCw}
             onClick={reconnect}
-            disabled={!serial}
+            disabled={!serial || bench.armed === 1 || run?.status === 'running'}
             title="重新扫描并连接"
           >
             重连
           </Button>
-          <Button size="sm" variant="ghost" icon={LogOut} onClick={() => setQuitOpen(true)}>
+          <Button size="sm" variant="ghost" icon={LogOut} onClick={() => setQuitOpen(true)} disabled={bench.armed === 1 || run?.status === 'running'}>
             退出
           </Button>
         </div>
         <div className="sidebar-version">
-          GUI {backendVersion || '—'} · 固件 0.5.6
+          GUI {backendVersion || '—'} · 固件 {device?.fw_version || '—'}
         </div>
       </div>
 

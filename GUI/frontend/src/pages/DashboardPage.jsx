@@ -15,7 +15,7 @@ import { Button, Card, ConfirmDialog, Stat, useToast } from '../components/ui'
 import TrendChart from '../components/TrendChart'
 import { LIVE } from '../utils/paths'
 import { fmt, pct, toNumber, valueOf } from '../utils/format'
-import { decodeErrors, describeAxisState, formatErrorValue } from '../utils/errors'
+import { decodeErrors, formatErrorValue } from '../utils/errors'
 
 function useLive() {
   const { telemetry } = useDevice()
@@ -54,102 +54,50 @@ const CONTROL_MODE_LABEL = {
 }
 
 export default function DashboardPage({ onNavigate }) {
-  const { telemetry, history, write, command, status } = useDevice()
+  const { telemetry, history, workbench, stopAxis, bench, run, faultRecord } = useDevice()
   const notify = useToast()
   const live = useLive()
   const [confirmOpen, setConfirmOpen] = useState(false)
   const [busy, setBusy] = useState(false)
 
-  const stateInfo = describeAxisState(live.state)
+  const stateInfo = bench
   const errors = useMemo(() => decodeErrors(telemetry), [telemetry])
-  const running = live.state === 8
+  const running = bench.running
   const calibrating = [3, 4, 7, 9, 10, 12, 13, 14].includes(live.state)
   const currentPct = live.currentLim > 0 ? pct(Math.abs(live.iq ?? 0), 0, live.currentLim) : 0
   const vbusPct = pct(live.vbus ?? 0, 8, 18)
   const fetPct = pct(live.fetTemp ?? 0, 20, 70)
-  const motorInvalid =
-    !live.motorCalibrated ||
-    live.phaseResistance === null ||
-    live.phaseInductance === null ||
-    !Number.isFinite(live.phaseInductance) ||
-    live.phaseInductance <= 0
-  const canCloseLoop = live.encoderReady && !motorInvalid && !running
+  const motorInvalid = !bench.motorReady
+  const captureActive = run?.status === 'running'
+  const canCloseLoop = bench.canArm && !(captureActive && run.kind === 'test')
   const rpm = live.vel === null ? null : live.vel * 60
 
-  const writeState = async (value, label, extraWrites = []) => {
+  const action = async (label, operation) => {
     setBusy(true)
     try {
-      const results = await write(
-        [...extraWrites, { path: 'axis0.requested_state', value }],
-        label,
-      )
-      const failed = results.find((item) => item.status !== 'ok')
-      if (failed) throw new Error(failed.error || '写入失败')
-      if (value === 8) {
-        notify({ title: '已进入闭环', message: '位置/速度目标由运动控制页设置。', tone: 'ok' })
-      } else if (value === 1) {
-        notify({ title: '轴已停止', message: '电机已断使能。', tone: 'warn' })
-      } else if (value === 7) {
-        notify({
-          title: '编码器偏置校准已启动',
-          message: '电机会缓慢正反转动，请勿触碰。',
-          tone: 'warn',
-        })
-      }
+      const message = await operation()
+      notify({ title: label, message, tone: 'ok' })
     } catch (err) {
-      notify({ title: `${label}失败`, message: err?.message || String(err), tone: 'error' })
+      notify({ title: '操作未确认', message: err.message, tone: 'error' })
     } finally {
       setBusy(false)
       setConfirmOpen(false)
     }
   }
-
-  const startClosedLoop = () => {
-    if (!live.encoderReady) {
-      notify({
-        title: '编码器未就绪',
-        message: '先做编码器偏置校准；当前没有 Z 相索引，重启后 is_ready 会变回 false。',
-        tone: 'warn',
-      })
-      return
-    }
-    if (motorInvalid) {
-      notify({
-        title: '电机校准值无效',
-        message: 'phase_inductance 不是有效数值。先到参数配置页恢复确认基线。',
-        tone: 'error',
-      })
-      return
-    }
-    if (live.pos === null) {
-      notify({ title: '位置未知', message: '等待编码器位置读数后再使能。', tone: 'warn' })
-      return
-    }
-    // Always sync / zero the active setpoints before enabling. A stale
-    // input_pos or input_vel from an earlier test would otherwise command an
-    // immediate jump or a high-speed spin as soon as the axis arms.
-    writeState(8, '进入闭环', [
-      { path: 'axis0.controller.input_pos', value: live.pos },
-      { path: 'axis0.controller.input_vel', value: 0 },
-      { path: 'axis0.controller.input_torque', value: 0 },
-    ])
-  }
-
-  const clearErrors = async () => {
-    setBusy(true)
-    try {
-      await command('clear_errors', [])
-      notify({
-        title: '错误已清除',
-        message: '如果故障根源仍在，下一次使能会再次触发同一错误。',
-        tone: 'ok',
-      })
-    } catch (err) {
-      notify({ title: '清除失败', message: err?.message || String(err), tone: 'error' })
-    } finally {
-      setBusy(false)
-    }
-  }
+  const primaryErrors = errors.list.filter((item) => !item.secondary)
+  const secondaryErrors = errors.list.filter((item) => item.secondary)
+  const renderError = (error) => (
+    <div className="error-row" key={`${error.system}-${error.name}`}>
+      <div className="error-icon"><AlertTriangle size={18} /></div>
+      <div className="error-body">
+        <div className="error-title">
+          <span className="error-system">{error.system}</span>
+          <span className="error-name">{error.label}</span><code>{error.name}</code>
+        </div>
+        <p>{error.hint}</p>
+      </div>
+    </div>
+  )
 
   const stepClass = (ok) => (ok ? 'step-done' : 'step-pending')
 
@@ -165,6 +113,7 @@ export default function DashboardPage({ onNavigate }) {
           </div>
           <p className="ops-description">{stateInfo.text}</p>
           <div className="ops-meta">
+            <span>{bench.armed === 1 ? '已使能' : bench.online ? '未使能' : '使能未知'}</span>
             <span>控制模式 <strong>{CONTROL_MODE_LABEL[live.controlMode] || '—'}</strong></span>
             <span>编码器 <strong>{live.encoderReady ? '已就绪' : '未就绪'}</strong></span>
             <span>电机校准 <strong>{live.motorCalibrated && !motorInvalid ? '有效' : '无效'}</strong></span>
@@ -176,9 +125,9 @@ export default function DashboardPage({ onNavigate }) {
           <Button
             variant="primary"
             icon={Play}
-            onClick={startClosedLoop}
-            disabled={!canCloseLoop || busy || status !== 'online'}
-            title={!live.encoderReady ? '先做编码器偏置校准' : ''}
+            onClick={() => action('设备已确认闭环', async () => { await workbench('arm'); return '已同步当前位置并清零速度、转矩输入。' })}
+            disabled={!canCloseLoop || busy}
+            title={bench.reason}
           >
             进入闭环
           </Button>
@@ -186,15 +135,15 @@ export default function DashboardPage({ onNavigate }) {
             variant="secondary"
             icon={RotateCcw}
             onClick={() => setConfirmOpen(true)}
-            disabled={busy || status !== 'online' || live.state !== 1}
+            disabled={busy || !bench.idle || !bench.protectionReady || !bench.powerReady || !bench.motorReady || captureActive}
           >
             编码器偏置校准
           </Button>
           <Button
             variant="ghost"
             icon={Square}
-            onClick={() => writeState(1, '停止')}
-            disabled={busy || status !== 'online' || live.state === 1}
+            onClick={() => action('已确认停止输出', stopAxis)}
+            disabled={busy || !bench.online || bench.idle}
           >
             停止
           </Button>
@@ -212,11 +161,11 @@ export default function DashboardPage({ onNavigate }) {
         />
         <Stat
           label="相电流 Iq"
-          value={fmt(live.iq, 3)}
+          value={bench.armed === 1 ? fmt(live.iq, 3) : '—'}
           unit="A"
           tone={currentPct > 90 ? 'danger' : currentPct > 65 ? 'warn' : 'info'}
-          progress={currentPct}
-          hint={`限制 ${fmt(live.currentLim, 2)} A · 设定 ${fmt(live.iqSetpoint, 3)} A`}
+          progress={bench.armed === 1 ? currentPct : undefined}
+          hint={bench.armed === 1 ? `限制 ${fmt(live.currentLim, 2)} A · 设定 ${fmt(live.iqSetpoint, 3)} A` : '断使能或未确认使能'}
         />
         <Stat
           label="轴位置"
@@ -262,21 +211,25 @@ export default function DashboardPage({ onNavigate }) {
                   size="sm"
                   variant="secondary"
                   icon={Eraser}
-                  onClick={clearErrors}
-                  disabled={busy || status !== 'online'}
+                  onClick={() => action('清错已执行，现场已记录', async () => {
+                    const result = await workbench('clear')
+                    if (!result.cleared) throw new Error(result.error || '读回仍有锁存故障')
+                    return '错误位已读回为 0。请检查后手动重新使能。'
+                  })}
+                  disabled={busy || !bench.idle || captureActive}
                 >
                   清除错误
                 </Button>
               )}
-              {errors.total === 0 ? (
+              {bench.protectionReady ? (
                 <span className="badge badge-ok">无错误</span>
               ) : (
-                <span className="badge badge-danger">{errors.total} 项错误</span>
+                <span className="badge badge-danger">{errors.total ? `${errors.total} 项错误` : '读数待确认'}</span>
               )}
             </>
           }
         >
-          {errors.total === 0 ? (
+          {bench.protectionReady ? (
             <div className="no-error">
               <CheckCircle2 size={26} />
               <div>
@@ -291,21 +244,12 @@ export default function DashboardPage({ onNavigate }) {
             </div>
           ) : (
             <div className="error-list">
-              {errors.list.map((error, index) => (
-                <div className="error-row" key={`${error.system}-${error.name}-${index}`}>
-                  <div className="error-icon">
-                    <AlertTriangle size={18} />
-                  </div>
-                  <div className="error-body">
-                    <div className="error-title">
-                      <span className="error-system">{error.system}</span>
-                      <span className="error-name">{error.label}</span>
-                      <code>{error.name}</code>
-                    </div>
-                    <p>{error.hint}</p>
-                  </div>
-                </div>
-              ))}
+              {primaryErrors.map(renderError)}
+              {secondaryErrors.length > 0 && <details className="bench-details">
+                <summary>{secondaryErrors.length} 个汇总位或伴随位</summary>
+                {secondaryErrors.map(renderError)}
+              </details>}
+              {!errors.total && <p>等待完整错误码读回。</p>}
             </div>
           )}
           <div className="error-raw">
@@ -315,20 +259,18 @@ export default function DashboardPage({ onNavigate }) {
               </span>
             ))}
           </div>
-          {errors.total > 1 && (
-            <p className="error-note">
-              多个错误同时出现时，先处理控制器 OVERSPEED、电流限制、欠压等根因；
-              电机侧的 UNKNOWN_* 和轴级 MOTOR_FAILED 往往是断使能后的级联位。
-            </p>
-          )}
+          {faultRecord && <details className="bench-details">
+            <summary>最近一次清错现场 · {new Date(faultRecord.time).toLocaleTimeString()}</summary>
+            <pre className="bench-fault-record">{JSON.stringify(faultRecord.before, null, 2)}</pre>
+          </details>}
         </Card>
 
         <Card title="开机自检" subtitle="达成全部条件后再进入闭环。">
           <ol className="pipeline">
-            <li className={stepClass(Boolean(live.vbus))}>
+            <li className={stepClass(bench.online && bench.powerReady)}>
               <CircleDot size={16} />
               <div>
-                <strong>设备已连接</strong>
+                <strong>设备通信及母线电压</strong>
                 <span>母线 {fmt(live.vbus, 2)} V</span>
               </div>
             </li>
@@ -348,12 +290,16 @@ export default function DashboardPage({ onNavigate }) {
                 <span>{live.encoderReady ? 'is_ready = true' : '每次上电需手动校准'}</span>
               </div>
             </li>
-            <li className={stepClass(live.state === 1 || running)}>
+            <li className={stepClass(bench.protectionReady)}>
               <CircleDot size={16} />
               <div>
-                <strong>轴状态允许运行</strong>
-                <span>{stateInfo.label}</span>
+                <strong>保护状态</strong>
+                <span>{bench.protectionReady ? '错误位为 0' : bench.reason}</span>
               </div>
+            </li>
+            <li className={stepClass(bench.idle || running)}>
+              <CircleDot size={16} />
+              <div><strong>轴状态</strong><span>{stateInfo.label}</span></div>
             </li>
           </ol>
           <div className="pipeline-action">
@@ -372,13 +318,13 @@ export default function DashboardPage({ onNavigate }) {
       <Card
         title="实时趋势"
         subtitle={`最近 ${Math.max(1, Math.round((history.t.length || 0) / 4))} 秒`}
-        actions={<span className="badge badge-info">4 Hz</span>}
+        actions={<span className="badge badge-info">约 4 Hz</span>}
       >
         <div className="chart-grid">
           <TrendChart
             title="母线电压"
             unit="V"
-            color="#1f6f9c"
+            color="#616161"
             data={history.vbus}
             digits={2}
             height={132}
@@ -386,7 +332,7 @@ export default function DashboardPage({ onNavigate }) {
           <TrendChart
             title="相电流 Iq"
             unit="A"
-            color="#d96c0d"
+            color="#7c7c7c"
             data={history.iq}
             digits={3}
             height={132}
@@ -395,7 +341,7 @@ export default function DashboardPage({ onNavigate }) {
           <TrendChart
             title="轴速度"
             unit="turn/s"
-            color="#177a52"
+            color="#626262"
             data={history.vel}
             digits={3}
             height={132}
@@ -417,10 +363,10 @@ export default function DashboardPage({ onNavigate }) {
         confirmLabel="开始校准"
         tone="warn"
         requireCheck
-        checkLabel="电机已固定，轴可自由转动"
+        checkLabel="电机已固定，轴可自由转动，电源已限流"
         busy={busy}
         onCancel={() => setConfirmOpen(false)}
-        onConfirm={() => writeState(7, '编码器偏置校准')}
+        onConfirm={() => action('编码器偏置校准已启动', async () => { await workbench('calibrate', { state: 7 }); return '等待轴回到空闲并检查编码器是否就绪。' })}
       >
         <div className="callout callout-warn">
           <Zap size={16} />

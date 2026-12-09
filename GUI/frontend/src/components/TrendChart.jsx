@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useRef } from 'react'
 import { fmt } from '../utils/format'
 
-const GRID = '#dfe7ef'
-const AXIS = '#8497a9'
+const GRID = '#e6e6e6'
+const AXIS = '#949494'
 const SURFACE = '#ffffff'
 
 function drawChart(canvas, data, color, domain, digits) {
@@ -110,7 +110,7 @@ function drawChart(canvas, data, color, domain, digits) {
 export default function TrendChart({
   title,
   unit,
-  color = '#1f6f9c',
+  color = '#616161',
   data = [],
   digits = 2,
   height = 150,

@@ -4,7 +4,7 @@ import { toNumber, valueOf } from './format'
 // Axis state table for firmware 0.5.x.
 export const AXIS_STATES = {
   0: { label: '未定义', tone: 'neutral', text: '轴尚未进入任何状态。' },
-  1: { label: '空闲', tone: 'neutral', text: '电机未使能，可以安全接线或手动转动。' },
+  1: { label: '空闲', tone: 'neutral', text: '轴为空闲。接线前请切断直流电源。' },
   2: { label: '启动序列', tone: 'info', text: '按配置执行上电校准/寻找索引。' },
   3: { label: '完整校准', tone: 'warn', text: '依次执行电机校准和编码器偏置校准，电机会转动。' },
   4: { label: '电机校准', tone: 'warn', text: '正在测量相电阻与相电感，电机会轻微转动。' },
@@ -80,7 +80,7 @@ const ENCODER_ERRORS = {
 }
 
 const CONTROLLER_ERRORS = {
-  0: ['OVERSPEED', '超过速度限制', '实际转速超过 vel_limit × 1.2。速度模式下目标不要贴近上限；位置模式降低轨迹速度/加速度。'],
+  0: ['OVERSPEED', '超过速度限制', '实际转速超过 vel_limit × vel_limit_tolerance。速度模式下目标不要贴近上限；位置模式降低轨迹速度/加速度。'],
   1: ['INVALID_INPUT_MODE', '输入模式无效', '检查 control_mode 与 input_mode 组合。'],
   2: ['UNSTABLE_GAIN', '控制增益不稳定', '降低 pos_gain / vel_gain，先确认机械刚性。'],
   3: ['INVALID_MIRROR_AXIS', '镜像轴无效', '检查镜像轴配置。'],
@@ -146,6 +146,7 @@ function readErrorBits(rawValue, table, system) {
 
 export function decodeErrors(telemetry) {
   const groups = [
+    { key: 'device', title: '板卡', path: LIVE.deviceError, table: {} },
     { key: 'axis', title: '轴', path: LIVE.axisError, table: AXIS_ERRORS },
     { key: 'motor', title: '电机', path: LIVE.motorError, table: MOTOR_ERRORS },
     { key: 'encoder', title: '编码器', path: LIVE.encoderError, table: ENCODER_ERRORS },
@@ -158,7 +159,13 @@ export function decodeErrors(telemetry) {
     list.push(...errors)
     return { ...group, raw, errors }
   })
-  return { list, summary, total: list.length }
+  const priority = (error) => error.name === 'OVERSPEED' ? 0 : 1
+  const related = new Set(['MOTOR_FAILED', 'CONTROLLER_FAILED', 'ENCODER_FAILED', 'UNKNOWN_TORQUE',
+    'UNKNOWN_VOLTAGE_COMMAND', 'UNKNOWN_CURRENT_COMMAND'])
+  const hasPrimary = list.some((error) => !related.has(error.name))
+  const sorted = list.map((error) => ({ ...error, secondary: hasPrimary && related.has(error.name) }))
+    .sort((a, b) => Number(a.secondary) - Number(b.secondary) || priority(a) - priority(b))
+  return { list: sorted, summary, total: list.length }
 }
 
 export function formatErrorValue(telemetry, path) {

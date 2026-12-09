@@ -143,20 +143,22 @@ function ConfigField({ field, current, draft, onChange, onReset }) {
 }
 
 export default function ConfigPage() {
-  const { status, telemetry, read, write } = useDevice()
+  const { status, telemetry, bench, run, read, write, workbench, saveConfiguration, flashState } = useDevice()
   const notify = useToast()
   const [values, setValues] = useState({})
   const [edits, setEdits] = useState({})
   const [loading, setLoading] = useState(false)
   const [busy, setBusy] = useState(false)
   const [restoreOpen, setRestoreOpen] = useState(false)
+  const [flashDiff, setFlashDiff] = useState(null)
+  const [saving, setSaving] = useState(false)
   const [advPath, setAdvPath] = useState('axis0.controller.config.pos_gain')
   const [advValue, setAdvValue] = useState('')
   const [advRead, setAdvRead] = useState('')
   const [advBusy, setAdvBusy] = useState(false)
   const axisState = toNumber(valueOf(telemetry, LIVE.state))
   const stateInfo = describeAxisState(axisState)
-  const axisIdle = axisState === 1
+  const axisIdle = bench.idle && run?.status !== 'running'
 
   const allPaths = useMemo(
     () => [...CONFIG_FIELDS.map((field) => field.path), ...CALIBRATION_FIELDS.map((field) => field.path)],
@@ -216,7 +218,7 @@ export default function ConfigPage() {
       if (failed) throw new Error(`${failed.path}: ${failed.error}`)
       setValues((prev) => {
         const next = { ...prev }
-        for (const item of writes) next[item.path] = item.value
+        for (const item of results) next[item.path] = item.value
         return next
       })
       setEdits((prev) => {
@@ -226,7 +228,7 @@ export default function ConfigPage() {
       })
       notify({
         title: `已应用 ${writes.length} 项参数`,
-        message: '运行参数已生效；需要掉电保留请点击右上角“保存到 Flash”。',
+        message: '运行参数已生效；需要掉电保留时，请预览并保存到 Flash。',
         tone: 'ok',
       })
     } catch (err) {
@@ -258,6 +260,28 @@ export default function ConfigPage() {
       notify({ title: '恢复失败', message: err?.message || String(err), tone: 'error' })
     } finally {
       setBusy(false)
+    }
+  }
+
+  const previewFlash = async () => {
+    try {
+      const diff = await workbench('flash_preview')
+      if (diff.length) setFlashDiff(diff)
+      else notify({ title: '当前会话没有待保存的参数', tone: 'info' })
+    } catch (err) {
+      notify({ title: 'Flash 预览失败', message: err.message, tone: 'error' })
+    }
+  }
+
+  const confirmFlash = async () => {
+    setSaving(true)
+    try {
+      await saveConfiguration(flashDiff)
+      setFlashDiff(null)
+    } catch (err) {
+      notify({ title: '无法确认保存请求', message: err.message, tone: 'error' })
+    } finally {
+      setSaving(false)
     }
   }
 
@@ -337,22 +361,26 @@ export default function ConfigPage() {
             variant="primary"
             icon={Save}
             onClick={() => applyFields(CONFIG_FIELDS)}
-            disabled={busy || dirtyFields.length === 0}
+            disabled={busy || !axisIdle || dirtyFields.length === 0}
           >
             应用全部修改
           </Button>
           <Button variant="warning" icon={RotateCcw} onClick={() => setRestoreOpen(true)} disabled={busy || !axisIdle}>
             恢复确认基线
           </Button>
+          <Button icon={Save} onClick={previewFlash} disabled={!axisIdle || busy || saving || dirtyFields.length > 0}>
+            保存到 Flash
+          </Button>
         </div>
       </section>
+      {flashState && <p className="callout callout-info" role="status">{flashState}</p>}
 
       {axisState !== null && !axisIdle && (
         <div className="callout callout-warn">
           <RotateCcw size={16} />
           <span>
             当前轴状态为“{stateInfo.label}”。恢复基线会改写电机/控制器参数，
-            请先用顶栏“紧急停止”把轴切到空闲。
+            请先用顶栏“停止轴 0 输出”把轴切到空闲。
           </span>
         </div>
       )}
@@ -512,6 +540,17 @@ export default function ConfigPage() {
         </div>
       </Card>
 
+      <ConfirmDialog open={Boolean(flashDiff)} title="核对并保存到 Flash"
+        description="写入板卡后会重启。重连同一设备并读回一致后，工作台会确认保存。无 Z 相时重启后需重新做编码器偏置校准。"
+        confirmLabel="保存并重启" busy={saving} requireCheck
+        checkLabel="确认轴已停止，准备让板卡重启"
+        onCancel={() => setFlashDiff(null)} onConfirm={confirmFlash}>
+        <div className="bench-flash-diff">
+          {flashDiff?.map(({ path, before, after }) => <div key={path}>
+            <code>{path}</code><strong>{String(before)} → {String(after)}</strong>
+          </div>)}
+        </div>
+      </ConfirmDialog>
       <ConfirmDialog
         open={restoreOpen}
         title="恢复已确认的基线配置？"
