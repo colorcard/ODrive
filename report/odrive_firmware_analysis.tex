@@ -30,7 +30,7 @@
 \raggedbottom
 \title{\bfseries ODrive v3.x 固件代码分析\\[3pt]\large 架构、实时控制与验证边界}
 \author{}
-\date{2026 年 12 月 8 日}
+\date{2026 年 12 月 9 日}
 \begin{document}
 \maketitle
 
@@ -39,7 +39,7 @@
 \textbf{参考目标}\quad ODrive \code{v3.6-56V}，STM32F405，双轴
 
 \begin{abstract}
-电机控制的主路径由 TIM1/TIM8 触发的 ADC 采样、TIM8 更新中断、软件触发的控制中断以及定时器比较寄存器更新组成。按板级常量计算，PWM 载波为 24~kHz，TIM8 更新事件为 16~kHz，电流与外环算法以 8~kHz 调用。FreeRTOS 线程负责轴状态迁移、校准和通信等工作。本文沿这条路径追踪采样、估计、命令、输出和故障处理，并记录可复现的主机试验。两轴的时序依赖、ADC 完成标志等待和共享母线回生是后续验证的重点。
+电机控制的主路径由 TIM1/TIM8 触发的 ADC 采样、TIM8 更新中断、软件触发的控制中断以及定时器比较寄存器更新组成。按板级常量计算，PWM 载波为 24~kHz，TIM8 更新事件为 16~kHz，电流与外环算法以 8~kHz 调用。FreeRTOS 线程负责轴状态迁移、校准和通信等工作；任务优先级与中断域分层见 \ref{sec:rtos} 节。本文沿这条路径追踪采样、估计、命令、输出和故障处理，并记录可复现的主机试验。两轴的时序依赖、ADC 完成标志等待和共享母线回生是后续验证的重点。
 \end{abstract}
 
 \setcounter{tocdepth}{1}
@@ -315,7 +315,7 @@ TIM1/TIM8 中心对齐，时钟 $f_t=168\,\mathrm{MHz}$、周期常量 $N=3500$�
 \]
 两种计数方向交替，每隔一个 TIM8 更新事件才启动控制回调。位置、速度、传感器估计和电流控制均按同一 $T_s$ 推进，闭环带宽由相应增益、延迟与被控对象决定。TIM1 起始计数偏置 $\Delta_0=N/2-128=1622$ tick，约为 $9.65\,\mu\mathrm{s}$。TIM1/TIM8 的死区寄存器值为 20，按定时器时钟换算的名义设置约为 119~ns，实际栅极死区应以波形为准。\src{Firmware/Board/v3/Inc/main.h}{69}；\src{Firmware/Board/v3/Inc/board.h}{70}；\src{Firmware/Board/v3/Src/tim.c}{68}；\href{https://www.st.com/resource/en/reference_manual/dm00031020-stm32f405-415-stm32f407-417-stm32f427-437-and-stm32f429-439-advanced-arm-based-32-bit-mcus-stmicroelectronics.pdf}{ST RM0090}
 
-TIM8 更新中断优先级为 0。板代码将控制中断映射到 \code{OTG_HS_IRQn}，由 \code{NVIC->STIR} 软件触发，优先级为 5。板上的 USB 通信另用 \code{OTG_FS_IRQHandler}。采样中断调用 \code{sampling_cb()} 捕获两轴编码器输入，控制中断可调用 CMSIS RTOS 接口。FreeRTOS tick 为 1~kHz，轴任务通过控制回调发出的信号推进需要与控制周期同步的过程。\src{Firmware/Board/v3/board.cpp}{23}；\src{Firmware/Board/v3/board.cpp}{309}；\src{Firmware/Board/v3/board.cpp}{588}；\src{Firmware/Board/v3/Inc/FreeRTOSConfig.h}{101}；\src{Firmware/MotorControl/axis.cpp}{106}
+TIM8 更新中断优先级为 0。板代码将控制中断映射到 \code{OTG_HS_IRQn}，由 \code{NVIC->STIR} 软件触发，优先级为 5。板上的 USB 通信另用 \code{OTG_FS_IRQHandler}。采样中断调用 \code{sampling_cb()} 捕获两轴编码器输入，控制中断可调用 CMSIS RTOS 接口。FreeRTOS tick 为 1~kHz，轴任务通过控制回调发出的信号推进需要与控制周期同步的过程；任务层级与抢占关系见 \ref{sec:rtos} 节。\src{Firmware/Board/v3/board.cpp}{23}；\src{Firmware/Board/v3/board.cpp}{309}；\src{Firmware/Board/v3/board.cpp}{588}；\src{Firmware/Board/v3/Inc/FreeRTOSConfig.h}{101}；\src{Firmware/MotorControl/axis.cpp}{106}
 
 \subsection{采样、运算和 PWM 的因果链}
 设向上计数对应的 TIM8 控制时间戳为 $t$，设 $D=N(R+1)$。图~\ref{fig:timing} 和下表用 tick 表示源码显式传递的时间戳。相位补偿所用的 PWM 时间戳与比较寄存器写入及 PWM 边沿是不同的观测点。
@@ -379,22 +379,222 @@ DRV8301 由可请求量程选取 10、20、40 或 80 倍增益。软件电流能
 \subsection{时间戳回卷和性能统计陷阱}
 32 位时间戳在 168~MHz 对应约 25.57~s 的模数跨度。板事件以无符号 tick 运算保持短间隔差值，FOC 按有符号差修正相位。测试须覆盖回卷前后相同的角度差、两轴采样偏置和下一拍位置。\code{TaskTimer} 另用 TIM13 的计数值换算到 TIM1/8 tick，起止值相减后更新长度与最大值。当测量区间跨 TIM13 重载，直接相减可能得出伪大值。截止余量需由外部时间基或经回卷处理的独立计数计算。调试版、释放版及探针开关可改变耗时，测试记录应包含这三个条件。\src{Firmware/Board/v3/board.cpp}{474}\quad\src{Firmware/Board/v3/Src/tim.c}{363}\quad\src{Firmware/MotorControl/task_timer.hpp}{12}\quad\src{Firmware/MotorControl/foc.cpp}{70}
 
+\subsection{FreeRTOS 任务模型、优先级与抢占关系}
+\label{sec:rtos}
+
+前文的时间轴说明中断如何产生 8~kHz 控制节拍。FreeRTOS 在这套固件中承担另一层工作：
+轴状态机、校准、通信、模拟量轮询和空闲统计。实时 FOC、电流环和 PWM 更新不在任务中执行，
+而在 TIM8 更新中断和软件触发的控制中断中完成；轴任务只负责状态迁移、校准流程和故障后的状态收尾。
+\src{Firmware/MotorControl/main.cpp}{360}\quad\src{Firmware/MotorControl/axis.cpp}{456}
+
+\textbf{调度器基线。}
+调度器采用抢占式策略，tick 为 1~kHz，共 7 个优先级。CMSIS 的 \code{osPriority} 取值为
+$-3$ 到 $+3$，FreeRTOS 优先级按 $p_{\rm FreeRTOS}=p_{\rm CMSIS}+3$ 映射为 0--6。
+同优先级任务默认按 1~ms tick 轮转。任务和 TCB 从 64~KiB 的 \code{heap_4} 动态分配；
+软件定时器未启用，因此不存在额外的 timer daemon 任务。空闲钩子用于更新运行时间、
+堆和栈高水位、任务优先级快照及状态 LED；栈溢出钩子会先撤销电机和制动电阻，再进入停机循环。
+\src{Firmware/Board/v3/Inc/FreeRTOSConfig.h}{95}\quad
+\src{Firmware/Board/v3/Inc/FreeRTOSConfig.h}{101}\quad
+\src{Firmware/Board/v3/Inc/FreeRTOSConfig.h}{102}\quad
+\src{Firmware/Board/v3/Inc/FreeRTOSConfig.h}{104}\quad
+\src{Firmware/Board/v3/Inc/FreeRTOSConfig.h}{107}\quad
+\src{Firmware/ThirdParty/FreeRTOS/Source/CMSIS_RTOS/cmsis_os.c}{103}
+
+\begin{table}[H]
+\centering
+\small
+\caption{FreeRTOS 调度器配置。}
+\label{tab:rtos-config}
+\begin{tabularx}{\linewidth}{@{}P{.20\linewidth}Y@{}}
+\toprule
+项目 & 配置与含义 \\
+\midrule
+调度策略 & 抢占式；高优先级任务在队列、信号量或任务通知到达时立即抢占低优先级任务。 \\
+Tick & 1000~Hz；\code{osDelay()} 的最小时间单位是 1~ms。 \\
+优先级 & 0--6 共 7 级；CMSIS \code{osPriority} 通过加 3 映射到 FreeRTOS 优先级。 \\
+时间片 & 默认开启；USB、UART、CAN 等 Normal 任务在同时就绪时按 1~ms tick 轮转。 \\
+内存 & \code{heap_4}，\code{configTOTAL_HEAP_SIZE=65536}；任务栈和 TCB 动态分配。 \\
+软件定时器 & \code{configUSE_TIMERS} 未定义，按 0 处理；没有 timer daemon 任务。 \\
+空闲钩子 & 更新 uptime、最小堆空间、各任务栈高水位、优先级快照和状态 LED。 \\
+栈检查 & \code{configCHECK_FOR_STACK_OVERFLOW=1}；溢出时撤销功率级并停机。 \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\textbf{任务与优先级。}
+两个轴任务由板级对象构造参数指定：轴 0 使用 \code{osPriorityHigh+1}，即
+\code{osPriorityRealtime}，对应 FreeRTOS 优先级 6；轴 1 使用 \code{osPriorityHigh}，
+对应 5。USB、UART、CAN 和启动任务使用 \code{osPriorityNormal}，对应 3；
+模拟量轮询使用 \code{osPriorityLow}，对应 1；IDLE 为 0。轴任务高于通信任务，
+所以轴状态机和校准可以推迟 USB 命令的处理；反之，通信任务不能抢占轴任务。
+\src{Firmware/Board/v3/board.cpp}{158}\quad\src{Firmware/Board/v3/board.cpp}{176}\quad
+\src{Firmware/Board/v3/Src/freertos.c}{80}\quad\src{Firmware/MotorControl/axis.hpp}{188}
+
+\begin{table}[H]
+\centering
+\small
+\caption{稳态任务、优先级、栈和唤醒源。UART 与 CAN 任务仅在对应外设启用时创建。}
+\label{tab:rtos-tasks}
+\begin{tabularx}{\linewidth}{@{}P{.12\linewidth}P{.16\linewidth}P{.09\linewidth}P{.21\linewidth}Y@{}}
+\toprule
+任务 & CMSIS / FreeRTOS & 栈 & 主要唤醒源 & 职责 \\
+\midrule
+\code{axis0} & Realtime / 6 & 2048~B & \code{osDelay(1)} 或控制环通知 & 状态机、校准、闭环监视 \\
+\code{axis1} & High / 5 & 2048~B & 同上 & 同上 \\
+USB & Normal / 3 & 4096~B & \code{usb_event_queue} & Fibre/ASCII 协议、参数读写 \\
+UART & Normal / 3 & 4096~B & \code{uart_event_queue} + DMA & ASCII/Fibre 串口 \\
+CAN & Normal / 3 & 1024~B & \code{sem_can} & CAN simple 协议 \\
+启动 & Normal / 3 & 2048~B & 调度器启动 & 初始化后删除自身 \\
+模拟量 & Low / 1 & 1024~B & 10~ms 延时 & 模拟输入映射 \\
+IDLE & Idle / 0 & 最小栈 & 无 & 堆/栈统计、状态 LED \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\src{Firmware/communication/interface_usb.cpp}{18}\quad
+\src{Firmware/communication/interface_usb.cpp}{233}\quad
+\src{Firmware/communication/interface_uart.cpp}{25}\quad
+\src{Firmware/communication/can/odrive_can.hpp}{43}\quad
+\src{Firmware/MotorControl/low_level.cpp}{28}\quad
+\src{Firmware/Board/v3/Inc/FreeRTOSConfig.h}{103}
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[font=\small]
+  \node[guidebox, text width=4.35cm] (tim8) at (0,0)
+    {TIM8 更新中断\\NVIC 0，16~kHz};
+  \node[guidebox, text width=4.35cm, below=0.35cm of tim8] (ctrl)
+    {ControlLoop 中断\\NVIC 5，8~kHz};
+  \node[guidebox, text width=4.35cm, below=0.35cm of ctrl] (usb)
+    {USB FS 中断\\NVIC 6};
+  \node[guidebox, text width=4.35cm, below=0.35cm of usb] (tick)
+    {SysTick\\NVIC 15，1~kHz};
+
+  \node[guidebox, text width=4.35cm] (axis0) at (7.15,0)
+    {axis0 状态机\\FreeRTOS 6};
+  \node[guidebox, text width=4.35cm, below=0.35cm of axis0] (axis1)
+    {axis1 状态机\\FreeRTOS 5};
+  \node[guidebox, text width=4.35cm, below=0.35cm of axis1] (comm)
+    {USB / UART / CAN\\FreeRTOS 3，时间片轮转};
+  \node[guidebox, text width=4.35cm, below=0.35cm of comm] (analog)
+    {模拟量轮询\\FreeRTOS 1};
+  \node[guidebox, text width=4.35cm, below=0.35cm of analog] (idle)
+    {IDLE\\FreeRTOS 0};
+
+  \node[above=0.15cm of tim8, font=\bfseries, text=navy] {中断域（NVIC）};
+  \node[above=0.15cm of axis0, font=\bfseries, text=navy] {任务域（FreeRTOS）};
+  \draw[guidedash] (3.55,0.55) -- (3.55,-5.05);
+  \node[align=center, fill=white, inner sep=2pt, text width=2.0cm]
+    at (3.55,-2.2) {中断\\可抢占\\所有任务};
+\end{tikzpicture}
+\caption{中断域和任务域是两套独立优先级。NVIC 数值越小优先级越高，FreeRTOS 数值越大优先级越高；
+控制中断始终高于任务，任务优先级只影响状态机、通信和慢速外设的相对顺序。}
+\label{fig:rtos}
+\end{figure}
+
+\textbf{启动与稳态。}
+\code{main()} 先创建 \code{rtos_main}（Normal/3）并调用 \code{osKernelStart()}。
+\code{rtos_main} 初始化 USB 和通用 ADC，\code{init_communication()} 创建 USB/UART/CAN 任务，
+\code{start_adc_pwm()} 打开 8~kHz 中断，\code{start_analog_thread()} 创建低优先级模拟量任务；
+等待电流测量就绪后，才创建两个轴任务，最后删除启动任务。
+\src{Firmware/MotorControl/main.cpp}{524}\quad
+\src{Firmware/MotorControl/main.cpp}{562}\quad
+\src{Firmware/MotorControl/main.cpp}{586}\quad
+\src{Firmware/MotorControl/main.cpp}{591}\quad
+\src{Firmware/MotorControl/main.cpp}{841}
+
+阅读时不要把 \code{Board/v3/Src/freertos.c} 中的 \code{StartDefaultTask} 当作实际启动线程：
+应用入口在 \code{MotorControl/main.cpp}，CubeMX 生成的 \code{main()} 段被条件编译排除。
+\src{Firmware/Board/v3/Src/main.c}{93}
+
+稳态下轴任务并不执行 FOC：闭环时 \code{Axis::run_closed_loop_control_loop()} 只用
+\code{osDelay(1)} 等待状态切换或故障撤销，真正的控制运算在控制中断中完成。
+模拟量任务每 10~ms 轮询一次；USB、UART、CAN 任务长期阻塞在队列或信号量上，由中断投递事件唤醒。
+\src{Firmware/MotorControl/axis.cpp}{341}\quad\src{Firmware/MotorControl/low_level.cpp}{405}
+
+\textbf{抢占、同步与临界区。}
+抢占式调度使高优先级任务在事件到达时立即运行；同优先级任务按 1~ms tick 轮转。
+PendSV 的 NVIC 优先级为 15，实际上下文切换被推迟到所有更高优先级中断处理完之后。
+\code{configMAX_SYSCALL_INTERRUPT_PRIORITY=5}：TIM8 更新中断优先级 0，不能调用 FreeRTOS API；
+ControlLoop 中断优先级 5，可以在结尾调用 \code{osSignalSet()} 唤醒轴任务。
+控制回调每 125~$\mu$s 给两个轴各发一次通知；校准时轴任务连续等待三次通知，
+以清掉可能残留的旧信号，确保读到的是新一轮控制环数据。闭环稳态下轴任务只做 1~ms 轮询。
+\src{Firmware/Board/v3/Inc/FreeRTOSConfig.h}{148}\quad
+\src{Firmware/Board/v3/board.cpp}{372}\quad
+\src{Firmware/Board/v3/board.cpp}{377}\quad
+\src{Firmware/MotorControl/main.cpp}{466}\quad
+\src{Firmware/MotorControl/axis.cpp}{106}
+
+临界区 \code{CRITICAL_SECTION} 使用 PRIMASK 关闭全部中断，包括 TIM8 和控制中断，而不是只屏蔽
+低于某个优先级的 IRQ。编码器、电机、SPI 仲裁等路径中的临界区都很短；
+\mbox{\code{save_configuration()}} 则在整个 Flash 擦写期间持有临界区，并在结束时直接复位，
+所以代码会先检查是否有电机处于使能状态，有则拒绝保存。长临界区、Flash 操作和调试器暂停
+都可能让控制中断错过 125~$\mu$s 预算，进而触发 \code{CONTROL_DEADLINE_MISSED}。
+\src{Firmware/Drivers/STM32/stm32_system.h}{28}\quad
+\src{Firmware/MotorControl/main.cpp}{160}\quad
+\src{Firmware/Board/v3/board.cpp}{651}
+
+数据新鲜度由 \code{OutputPort}/\code{InputPort} 的年龄机制保证，和任务优先级是两套独立机制：
+控制回调先复位输出端口，组件只消费本拍新写入的值；读不到新值会报估计或给定错误。
+详见 \ref{sec:timing} 节的“周期内的数据新鲜度”。
+\src{Firmware/MotorControl/main.cpp}{364}\quad\src{Firmware/MotorControl/component.hpp}{26}
+
+\textbf{优先级设计的影响。}
+控制中断高于所有任务，因此 USB/UART/CAN 的突发流量不会直接破坏 8~kHz 节拍；它只会增加
+通信延迟。轴任务高于通信任务，意味着校准和状态迁移可以优先推进，但校准期间的 1~ms 轮询
+也会占用 CPU。USB、UART、CAN 同为 Normal，若同时就绪就按 tick 轮转；USB 和 CAN 的
+中断只负责收包/释放信号量，实际协议解析在各自任务中完成。UART 接收由控制回调每 125~$\mu$s
+投递一次事件，队列深度为 4，超过时事件可能被丢弃，但 DMA 循环缓冲仍保留数据，下一次事件会
+继续搬运。\src{Firmware/MotorControl/main.cpp}{401}\quad
+\src{Firmware/MotorControl/main.cpp}{829}\quad
+\src{Firmware/communication/interface_usb.cpp}{165}\quad
+\src{Firmware/communication/can/odrive_can.cpp}{45}
+
+\textbf{与故障判定的关系。}
+\code{OVERSPEED}、\code{CURRENT_LIMIT_VIOLATION} 等属于控制律和保护逻辑，在 8~kHz
+控制回调中判定，不是 FreeRTOS 任务调度错误。\code{CONTROL_DEADLINE_MISSED} 才是时间域
+问题：控制中断跨越了下一个控制节拍（期间 TIM8 更新计数不等于预期的一次），或 ADC
+标志/时间戳不连续。排查时应先看
+\code{task_times} 的最大值、是否有长临界区或 Flash 保存，再看 USB/CAN 负载；不要通过
+降低任务优先级或关闭 overspeed 检查来掩盖问题。
+\src{Firmware/Board/v3/board.cpp}{651}
+
+\begin{table}[H]
+\centering
+\small
+\caption{与调度相关的可观测量。}
+\label{tab:rtos-observables}
+\begin{tabularx}{\linewidth}{@{}P{.42\linewidth}Y@{}}
+\toprule
+观测 & 含义 \\
+\midrule
+\code{system_stats.prio_*} & 各任务实际 FreeRTOS 优先级；可用于核对本文的任务表。 \\
+\code{system_stats.max_stack_usage_*} & 各任务栈高水位，单位字节；应在最大通信负载下复测。 \\
+\code{task_times.*.max_length} & 控制回调各段的最大耗时，单位 168~MHz 时钟数；除以 168 得 $\mu$s。 \\
+\code{n_evt_control_loop} & 控制回调累计次数；正常运行应与 8~kHz 节拍一致。 \\
+\code{axis.current_state} & 轴状态机当前状态；用于区分“任务没跑”和“控制中断没跑”。 \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\src{Firmware/MotorControl/odrive_main.h}{115}\quad
+\src{Firmware/MotorControl/task_timer.hpp}{12}\quad
+\src{Firmware/odrive-interface.yaml}{129}
+
+\textbf{验证缺口。}
+任务优先级和栈大小来自源码常量，尚未在最大 USB 遥测、CAN 流量和 UART 回环同时运行时
+测量控制回调的最坏耗时、各任务栈高水位和临界区最长闭锁时间。建议在上述负载下记录
+\code{task_times} 最大值、\code{system_stats.max_stack_usage_*} 和是否出现
+\code{CONTROL_DEADLINE_MISSED}；保存配置、擦除 NVM 和调试器断点应作为单独高风险场景，
+因为它们会关闭中断或暂停 CPU，不能用常规任务负载的结论代替。
+
 \section{轴状态、估计与运动控制}
 \subsection{轴状态与校准}
 \code{Axis::run_state_machine_loop()} 把 \code{requested_state_} 展开为任务链。启动序列按配置选择电机校准、索引搜索、编码器偏移、归零、闭环，再回 IDLE。全校准序列执行电机校准、霍尔模式相应极性校准、可选索引搜索和偏移校准。霍尔相位校准是单独状态。进入闭环检查电机已校准，以及有感路径编码器方向已配置；编码器估计有效性和组件错误继续影响首次及后续输出。失败清理任务链并回到 IDLE。进入有感闭环时控制器以当前估计位置初始化给定；无感启用时用开环加速完成接管，通过无感估计提供速度与相角，位置估计端口断开。配置项默认不开启自动校准或自动闭环。\src{Firmware/MotorControl/axis.cpp}{259}；\src{Firmware/MotorControl/axis.cpp}{454}；\src{Firmware/MotorControl/axis.hpp}{69}
 
 对于高电流和 ACIM 型，电机校准先以静止注入估计相电阻，再用交替电压和电流变化估计相电感，并更新 PI 增益。程序检查电阻可用性、相电流平衡及电感范围。Gimbal 路径跳过这两项辨识，正常驱动走电压控制。电机 R/L 标定、编码器偏移校准与每周期的 ADC 电流零偏估计是三个独立过程。ADC 零偏采用一阶滤波，按持续时间和偏置幅值判定可用；门驱未就绪及 ADC 转换越界可造成电流不可用。\src{Firmware/MotorControl/motor.cpp}{295}；\src{Firmware/MotorControl/motor.cpp}{415}；\src{Firmware/MotorControl/motor.cpp}{493}；\src{Firmware/MotorControl/motor.cpp}{601}
 
-\subsection{状态机的状态、任务链与转移}
-\label{sec:axis-state-machine}
-
-\code{Axis::run_state_machine_loop()} 的结构是“请求状态—任务链—链头执行”，而不是每个状态各自阻塞。
-\code{requested_state_} 是上位机写入的命令，\code{task_chain_} 是展开后的状态序列，
-\code{current_state_} 是链头引用。上电时 \code{requested_state_} 的初值为
-\code{AXIS_STATE_STARTUP_SEQUENCE}，因此启动流程也复用同一套任务链机制。
-\src{Firmware/MotorControl/axis.hpp}{203}；\src{Firmware/MotorControl/axis.cpp}{457}
-
-\begin{table}[htbp]
+\begin{table}[H]
 \centering
 \footnotesize
 \caption{轴状态机状态值、行为与准入条件。值为 \code{AxisState} 的枚举值；14--16 在当前
@@ -422,6 +622,16 @@ DRV8301 由可请求量程选取 10、20、40 或 80 倍增益。软件电流能
 \bottomrule
 \end{tabularx}
 \end{table}
+
+\subsection{状态机的状态、任务链与转移}
+\label{sec:axis-state-machine}
+
+\code{Axis::run_state_machine_loop()} 的结构是“请求状态—任务链—链头执行”，而不是每个状态各自阻塞。
+\code{requested_state_} 是上位机写入的命令，\code{task_chain_} 是展开后的状态序列，
+\code{current_state_} 是链头引用。上电时 \code{requested_state_} 的初值为
+\code{AXIS_STATE_STARTUP_SEQUENCE}，因此启动流程也复用同一套任务链机制。
+\src{Firmware/MotorControl/axis.hpp}{203}；\src{Firmware/MotorControl/axis.cpp}{457}
+
 
 \begin{figure}[H]
 \centering
