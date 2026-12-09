@@ -31,6 +31,18 @@ Clarke 采用固件的幅值不变约定，`α = a`、`β = (b − c)/√3`。Pa
 
 对应实现见 [`controller.cpp`](../Firmware/MotorControl/controller.cpp)、[`foc.cpp`](../Firmware/MotorControl/foc.cpp)、[双分流采样](../Firmware/Board/v3/board.cpp)、[SVM](../Firmware/MotorControl/utils.cpp) 和 [台架基线](../AGENTS.md#92-当前默认配置与历史调参记录)。
 
+## 三相端口 PMSM 版本
+
+用 MATLAB R2025b 打开 [`ODriveServoPMSM.slx`](ODriveServoPMSM.slx)，需要 Simscape 和 Simscape Electrical。位置与速度工况沿用上表。双击「X2212 电机」可沿三相电压源、串联电流传感器和 a、b、c 端子查看接线。电机使用星形绕组，电机星点悬空。
+
+控制器输出 d、q 轴电压，经逆 Park、逆 Clarke 与 SVPWM 得到三相占空比，再换算为周期平均相电压。平均电压在下一控制周期生效，体现 PWM 更新延迟。理想三相电流传感器采集绕组电流，控制器仍用 B、C 两相信号重建 A 相，再用 Clarke 和 Park 得到 d、q 轴反馈。机械角度送入原来的 ABZ 编码器与 PLL。
+
+PMSM 网络连续求解，位置、速度和电流每 125 µs 采样一次。使用模型工作区的 7 对极、0.11495 Ω 相电阻、15.49 µH 的等效 d、q 轴电感，以及由转矩常数换算的磁链 `Kt / (1.5 × PolePairs)`。其中 d、q 轴电感相等、惯量与阻尼均为仿真假设。
+
+三相网络适合查看相电压、相电流和轴端负载怎样进入伺服闭环。周期平均电压源省略了 PWM 开关纹波、死区和母线回馈。台架低速波动仍需依靠实测，或补充齿槽转矩、支架柔性和编码器误差模型后再做归因。
+
+在 R2025b 中运行 0.1 圈位置往返，最大绝对跟踪误差为 0.000949 圈。±1 圈/秒速度测试中，2.25–2.70 s 平均速度为 +0.979 圈/秒，6.25–6.85 s 为 −0.955 圈/秒。两次仿真的实测三相电流和在浮点精度内为零，重建的 A 相与传感器读数一致。
+
 ## 本地仿真结果
 
 在 MATLAB R2025b 中运行了位置、速度和限幅工况，并检查了加长行程的轨迹。
