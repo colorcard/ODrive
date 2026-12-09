@@ -263,7 +263,7 @@ export const CONFIG_SECTIONS = [
         step: 0.0005,
         min: 0,
         max: 10,
-        hint: '确认基线 0.001。',
+        hint: '确认基线 0.0025，已通过空载位置往返和 ±1 圈/秒速度复测。',
       },
       {
         path: 'axis0.controller.config.vel_limit',
@@ -371,7 +371,7 @@ export const CONFIRMED_BASELINE = [
   { path: 'axis0.controller.config.input_mode', value: 5 },
   { path: 'axis0.controller.config.pos_gain', value: 280.0 },
   { path: 'axis0.controller.config.vel_gain', value: 0.0035 },
-  { path: 'axis0.controller.config.vel_integrator_gain', value: 0.001 },
+  { path: 'axis0.controller.config.vel_integrator_gain', value: 0.0025 },
   { path: 'axis0.controller.config.vel_limit', value: 2.0 },
   { path: 'axis0.controller.config.vel_limit_tolerance', value: 1.2 },
   { path: 'axis0.controller.config.enable_vel_limit', value: true },

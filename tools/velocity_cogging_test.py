@@ -26,6 +26,8 @@ CONTROLLER = w.AXIS + "controller."
 TORQUE_CONSTANT = w.AXIS + "motor.config.torque_constant"
 ENCODER_BANDWIDTH = ENCODER + "bandwidth"
 INTEGRATOR_GAIN = CONTROLLER + "config.vel_integrator_gain"
+LEARNING_INTEGRATOR_GAIN = 0.001
+SAVED_INTEGRATOR_GAIN = 0.0025
 CPR = 16384
 RAMP = 1.4
 HOLD_START = 0.35 + RAMP
@@ -171,8 +173,10 @@ def run(drive, serial, directory):
         raise ValueError("This procedure is for the MKS 3.6-56 V bench on firmware 0.5.6")
     expected = {w.CURRENT_LIMIT: 1.0, w.VEL_LIMIT: 2.0, ENCODER + "cpr": CPR, ENCODER + "use_index": False,
                 ENCODER_BANDWIDTH: 1300.0, CONTROLLER + "config.vel_gain": 0.0035,
-                INTEGRATOR_GAIN: 0.001, w.AXIS + "motor.config.pole_pairs": 7}
-    if any(not w.same(state[p], value) for p, value in expected.items()):
+                w.AXIS + "motor.config.pole_pairs": 7}
+    if (any(not w.same(state[p], value) for p, value in expected.items())
+        or not any(w.same(state[INTEGRATOR_GAIN], value)
+                   for value in (LEARNING_INTEGRATOR_GAIN, SAVED_INTEGRATOR_GAIN))):
         raise ValueError("Load the confirmed X2212 bench configuration before starting")
     status = ("brake_resistor_armed", CONTROLLER + "anticogging_valid", CONTROLLER + "config.anticogging.calib_anticogging")
     if list(w.read(drive, status).values()) != [True, False, False]:
@@ -191,6 +195,9 @@ def run(drive, serial, directory):
         w.neutral(drive, state[w.POS])
         w.write(drive, w.MODE, 2)
         w.write(drive, w.INPUT_MODE, 1)
+        w.write(drive, INTEGRATOR_GAIN, LEARNING_INTEGRATOR_GAIN)
+        if not w.same(w.read(drive, (INTEGRATOR_GAIN,))[INTEGRATOR_GAIN], LEARNING_INTEGRATOR_GAIN):
+            raise RuntimeError("Learning gain could not be confirmed")
         for phase in ("learn", "off_before", "on", "off_after"):
             for direction, tag in ((1, "forward"), (-1, "reverse")):
                 name = f"{phase}_{tag}"
