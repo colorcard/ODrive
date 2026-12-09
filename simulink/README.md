@@ -10,19 +10,30 @@
 
 ## 框图与参数
 
-顶层从左到右排列工况、位置 P、速度 PI、dq 电流 PI 和电机。「测试工况」分为位置轨迹、速度指令和负载扰动三排。位置参考由正向和返回两条速度轨迹相减后积分得到。跨区域反馈用成对的信号标签标明。
+顶层从左到右排列工况、位置 P、速度 PI、dq 电流 PI、电压变换与 SVPWM 和电机。「测试工况」分为位置轨迹、速度指令和负载扰动三排。位置参考由正向和返回两条速度轨迹相减后积分得到。跨区域反馈用成对的信号标签标明。
 
 编码器反馈由 16384 CPR 计数量化、离散 PLL 和静止吸零组成。速度 PI 输出的转矩在换算为 `Iq` 前限幅，电流 PI 对 dq 电压矢量统一限幅。各 PI 的「积分状态更新」子系统展示 Unit Delay、正常累加以及饱和时按固件 0.99 系数衰减的两条路径。
 
 `Ts = 125 µs`、`Vbus = 12 V`、`CurrentLimit = 1 A`，以及 `PosKp = 280`、`VelKp = 0.0035`、`VelKi = 0.0025` 来自本台架基线。电机采用 `PhaseR = 0.11495 Ω`、`PhaseL = 15.49 µH`、7 对极、按 KV 估算的 `Kt = 8.27/980 N·m/A`。转子惯量 `3×10⁻⁶ kg·m²`、黏性阻尼 `3×10⁻⁵ N·m·s/rad` 和 `LoadTorque = 0.0007 N·m` 为可编辑的仿真假设。
 
-电机部分采用离散 dq 平均电压模型，包含绕组压降、反电势和轴间耦合。模型用于研究伺服跟踪与饱和行为。PWM 开关纹波、真实齿槽转矩、支架共振、硬件保护与制动路径需要单独建模或实测。仿真指标不能代替实机调参验证。
+## 查看 FOC 变换
 
-对应实现见 [`controller.cpp`](../Firmware/MotorControl/controller.cpp)、[`foc.cpp`](../Firmware/MotorControl/foc.cpp)、[`encoder.cpp`](../Firmware/MotorControl/encoder.cpp) 和 [台架基线](../AGENTS.md#92-当前默认配置与历史调参记录)。
+| 双击子系统 | 信号路径 | 示波器 |
+| --- | --- | --- |
+| 电流采样与变换 | 用真实电角度把电机 dq 电流还原为三相。按 v3 的 B、C 双分流方式重建 `Ia = −Ib −Ic`，经 Clarke 得到 αβ，再用编码器估计电角度经 Park 得到反馈 dq | 三相电流、αβ 电流、dq 反馈电流 |
+| 电压变换与 SVPWM | 控制器 dq 电压经逆 Park、逆 Clarke 得到三相电压给定，SVPWM 生成三相高侧占空比。周期平均逆变器的输出经 Clarke、Park 转入真实转子 dq 坐标，驱动电机模型 | αβ 电压给定、三相平均电压、PWM 占空比 |
+
+Clarke 采用固件的幅值不变约定，`α = a`、`β = (b − c)/√3`。Park 与逆 Park 子系统可继续打开，查看正弦、余弦和旋转矩阵两行的点积。电角度由机械圈数乘以 `2π × PolePairs` 得到。
+
+电机部分采用离散 dq 平均电压模型，包含绕组压降、反电势和轴间耦合。SVPWM 展示每周期的占空比与平均电压。实际开关边沿、死区、采样与 PWM 的时间偏移、齿槽转矩、支架共振及制动路径需要单独建模或实测。
+
+对应实现见 [`controller.cpp`](../Firmware/MotorControl/controller.cpp)、[`foc.cpp`](../Firmware/MotorControl/foc.cpp)、[双分流采样](../Firmware/Board/v3/board.cpp)、[SVM](../Firmware/MotorControl/utils.cpp) 和 [台架基线](../AGENTS.md#92-当前默认配置与历史调参记录)。
 
 ## 本地仿真结果
 
 在 MATLAB R2025b 中运行了位置、速度和限幅工况，并检查了加长行程的轨迹。
+
+加入 FOC 变换后，复跑位置、速度和限幅工况，并逐样本检查三相电流和、Clarke/Park 公式、SVPWM 占空比及逆变器平均相电压。
 
 | 工况 | 结果 |
 | --- | --- |
