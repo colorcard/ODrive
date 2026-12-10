@@ -22,7 +22,7 @@
 \raggedbottom
 \title{\bfseries ODrive v3.x 固件仿真与验证计划\\[3pt]\large 从数值模型到双轴硬件闭环}
 \author{}
-\date{2026 年 12 月 3 日}
+\date{2026 年 12 月 10 日}
 \begin{document}
 \maketitle
 
@@ -37,9 +37,9 @@
 
 \section{起点、目标与交付}
 \label{sec:start}
-基线仓库已有 \code{Firmware/Tests} 及 \code{tools/odrive/tests}。本次在 macOS arm64 的 Apple Clang 17.0.0 上复跑主机 doctest，26/26 用例、1\,433\,270/1\,433\,270 断言通过。\code{MotorSim.py} 独立示例生成 12\,000 个有限样本；导入后实例步进会因引用全局 \code{d5065} 报 \code{NameError}。示例的逆变器和固件接口需补齐，\code{TranslationalMass.py} 可供机械模型取材，皮带轮力换算需按 $F=\tau/r$ 独立复核。使用 ARM GCC 13.3.1 完成九种 v3.x 构建目标的释放版交叉构建，\code{v3.6-56V} 另外通过一次 \code{STRICT=true} 构建。ARM GCC 15.3.1 的参考目标基线在 Fibre 运算符重载处失败。 目前无实体板号、配置快照、电机标定数据或台架波形。\src{Firmware/Tupfile.lua}{459}；\src{analysis/Simulation/MotorSim.py}{111}；\src{analysis/Simulation/MotorSim.py}{139}；\src{analysis/Simulation/TranslationalMass.py}{25}
+基线仓库已有 \code{Firmware/Tests} 及 \code{tools/odrive/tests}。本次在 macOS arm64 的 Apple Clang 17.0.0 上复跑主机 doctest，26/26 用例、1\,433\,270/1\,433\,270 断言通过。\code{MotorSim.py} 独立示例生成 12\,000 个有限样本；导入后实例步进会因引用全局 \code{d5065} 报 \code{NameError}。示例的逆变器和固件接口需补齐，\code{TranslationalMass.py} 可供机械模型取材，皮带轮力换算需按 $F=\tau/r$ 独立复核。使用 ARM GCC 13.3.1 完成九种 v3.x 构建目标的 CMake/Ninja 释放版交叉构建，\code{v3.6-56V} 另外通过一次 \code{CONFIG_STRICT=ON} 构建。ARM GCC 15.3.1 的参考目标基线在 Fibre 运算符重载处失败。 目前无实体板号、配置快照、电机标定数据或台架波形。\code{Firmware/CMakeLists.txt}；\src{analysis/Simulation/MotorSim.py}{111}；\src{analysis/Simulation/MotorSim.py}{139}；\src{analysis/Simulation/TranslationalMass.py}{25}
 
-首轮任务覆盖给定、外环、FOC、编码器、状态机、保护、通信及 NVM。增量编码器和有感 PMSM 完成后，再覆盖霍尔、Sin/Cos、SPI 绝对编码器、无感启动、Gimbal 和 ACIM。对其他 v3.x 板版先覆盖编译、ADC 分压、分流与板级引脚差异，再按可获得的样机重跑板级用例。最终证据包至少包含源码提交和补丁哈希、可重复执行入口、参数清单、矩阵通过状态、原始数值日志、对齐波形、失败重放包和台架配置记录。模拟环境与实体设备各自记录覆盖到的路径。\src{Firmware/Tupfile.lua}{314}；\src{Firmware/Board/v3/Inc/board.h}{23}；\src{docs/testing.rst}{11}
+首轮任务覆盖给定、外环、FOC、编码器、状态机、保护、通信及 NVM。增量编码器和有感 PMSM 完成后，再覆盖霍尔、Sin/Cos、SPI 绝对编码器、无感启动、Gimbal 和 ACIM。对其他 v3.x 板版先覆盖编译、ADC 分压、分流与板级引脚差异，再按可获得的样机重跑板级用例。最终证据包至少包含源码提交和补丁哈希、可重复执行入口、参数清单、矩阵通过状态、原始数值日志、对齐波形、失败重放包和台架配置记录。模拟环境与实体设备各自记录覆盖到的路径。\code{Firmware/CMakeLists.txt}；\src{Firmware/Board/v3/Inc/board.h}{23}；\src{docs/testing.rst}{11}
 
 \section{执行层级、接入方式与资源}
 按照图~\ref{fig:workflow} 逐步引入生产代码、目标硬件和实物负载。
@@ -69,7 +69,7 @@
 \toprule
 层级 & 执行内容 & 可获得的结论 \\
 \midrule
-主机基线 & 可重放的 Tup 目标构建、仓库 doctest、锁定 Python 科学计算依赖。 & 可编译性、现有测试行为与工具链基线。 \\
+主机基线 & 可重放的 CMake 目标构建、仓库 doctest、锁定 Python 科学计算依赖。 & 可编译性、现有测试行为与工具链基线。 \\
 MIL（模型在环） & NumPy/SciPy 双轴 plant；独立控制参考实现；平均逆变器，另取高保真开关个例。 & 单位、符号、守恒、积分收敛和控制设计预测。 \\
 SIL（软件在环） & 主机编译生产 C++ 模块；以公共仿真时钟回放 ADC、角度、命令及故障事件。 & 本提交在给定输入和适配层模型下的离散控制行为。 \\
 板级时序与 HIL & STM32 运行同源固件，信号模拟器输出编码器/GPIO 等外设激励；完整 HIL 需独立实时设备形成闭环。 & 捕捉真实 ISR、DMA、通信竞争、寄存器行为和信号延迟。 \\
@@ -78,10 +78,10 @@ SIL（软件在环） & 主机编译生产 C++ 模块；以公共仿真时钟回
 \end{tabularx}
 
 \paragraph{SIL 的接入顺序}
-先将生产 \code{trapTraj.cpp} 与 SVM/角度函数接到主机，保留与现有 doctest 的结果比较。再编译 \code{foc.cpp}、\code{controller.cpp} 及其真实接口定义，扩展到电机与估计器；状态机、驱动和 NVM 按用例接入。用生成的 \code{autogen/interfaces.hpp} 保持枚举及接口一致。主机边界提供板常量、HAL/寄存器视图、临界区、RTOS 信号、采样回调及 NVM 后端。每个适配点记录调用、参数、返回值、模拟误差与未覆盖行为。保留缺值、陈旧数据、轴循环顺序、float 和 \code{uint32_t} 时间戳回卷语义。凡采用独立数学实现计算的参考结果，应标记为 MIL；以生产文件编译并执行的运行记录标记为 SIL。\src{Firmware/MotorControl/foc.cpp}{55}；\src{Firmware/MotorControl/component.hpp}{26}；\src{Firmware/Tupfile.lua}{423}
+先将生产 \code{trapTraj.cpp} 与 SVM/角度函数接到主机，保留与现有 doctest 的结果比较。再编译 \code{foc.cpp}、\code{controller.cpp} 及其真实接口定义，扩展到电机与估计器；状态机、驱动和 NVM 按用例接入。用生成的 \code{autogen/interfaces.hpp} 保持枚举及接口一致。主机边界提供板常量、HAL/寄存器视图、临界区、RTOS 信号、采样回调及 NVM 后端。每个适配点记录调用、参数、返回值、模拟误差与未覆盖行为。保留缺值、陈旧数据、轴循环顺序、float 和 \code{uint32_t} 时间戳回卷语义。凡采用独立数学实现计算的参考结果，应标记为 MIL；以生产文件编译并执行的运行记录标记为 SIL。\src{Firmware/MotorControl/foc.cpp}{55}；\src{Firmware/MotorControl/component.hpp}{26}；\code{Firmware/cmake/firmware-sources.cmake}
 
 \paragraph{目标与工装}
-优先在锁定工具链的 Linux 构建环境复现 CI 的 \code{tup generate}，记录 ARM GCC、Tup、Python 依赖和构建选项。HIL 优先复用仓库台架的 Teensy 编码器/IO 模拟、USB、SocketCAN 和测试 rig 描述。该工装需要额外的实时 plant 和确认过的模拟电流/母线采样接口，才能进行完整的电气 HIL。在实际 PWM 驱动前，可先采用隔离的逻辑级测量或禁能工装。评估 MCU 仿真器时，逐项验证 TIM1/TIM8 中心对齐、重复计数/预装载、ADC 双触发、NVIC 软件触发、SPI/DMA 与 Flash 行为。只支持部分外设时，可使用相应的 CPU/启动验证结果，真实微秒级时序由板上探针测量。\src{.github/workflows/firmware.yaml}{105}；\src{docs/testing.rst}{35}；\src{Firmware/Board/v3/board.cpp}{380}
+优先在锁定工具链的 Linux 构建环境复现当前仓库的 CMake 配置和构建，记录 ARM GCC、CMake、Ninja、Python 依赖和构建选项。HIL 优先复用仓库台架的 Teensy 编码器/IO 模拟、USB、SocketCAN 和测试 rig 描述。该工装需要额外的实时 plant 和确认过的模拟电流/母线采样接口，才能进行完整的电气 HIL。在实际 PWM 驱动前，可先采用隔离的逻辑级测量或禁能工装。评估 MCU 仿真器时，逐项验证 TIM1/TIM8 中心对齐、重复计数/预装载、ADC 双触发、NVIC 软件触发、SPI/DMA 与 Flash 行为。只支持部分外设时，可使用相应的 CPU/启动验证结果，真实微秒级时序由板上探针测量。\code{Firmware/CMakeLists.txt}；\src{docs/testing.rst}{35}；\src{Firmware/Board/v3/board.cpp}{380}
 
 \subsection{台架设备与回路边界}
 \begin{figure}[!htbp]
@@ -271,18 +271,17 @@ M4 & 校正模型、运行双轴回生与扩展模式、汇总覆盖、阈值及
 
 \section{复现命令与日志格式}
 \subsection{建立目标构建和主机测试基线}
-在固定提交的独立检出执行，避免生成文件扰动分析用的工作目录。下列目标构建命令依据仓库 CI，首轮使用已验证的 ARM GCC 13.3.1，正式回归将工具版本和输出哈希一同归档。
+在固定提交的独立检出执行，避免生成文件扰动分析用的工作目录。下列目标构建命令依据当前仓库的 CMake 配置，首轮使用已验证的 ARM GCC 13.3.1，正式回归将工具版本和输出哈希一同归档。
 \begin{verbatim}
-cd Firmware
-cp tup.config.default tup.config
-printf '\nCONFIG_BOARD_VERSION=v3.6-56V\n' >> tup.config
-mkdir -p autogen
-python3 ../tools/odrive/version.py --output autogen/version.c
-tup init
-tup generate ./tup_build.sh
-bash -xe ./tup_build.sh
-arm-none-eabi-size build/ODriveFirmware.elf
+cd /path/to/ODrive
+cmake -S Firmware -B Firmware/build -G Ninja \
+  -DCONFIG_BOARD_VERSION=v3.6-56V \
+  -DCMAKE_BUILD_TYPE=Release \
+  -DCONFIG_STRICT=ON
+cmake --build Firmware/build --parallel 8
+arm-none-eabi-size Firmware/build/ODriveFirmware.elf
 \end{verbatim}
+工具链不在 \code{PATH} 时，追加 \code{-DARM_COMPILER_PATH=<toolchain>/bin}。
 在 \code{Firmware} 目录可用下列命令运行已有 C++ 主机测试；扩展的 SIL 回归需另外实现并纳入持续集成。
 \begin{verbatim}
 out=$(mktemp -d)
@@ -290,7 +289,7 @@ g++ -O3 -std=c++17 -I. -IMotorControl -Ifibre-cpp/include \
     -IDrivers/DRV8301 -Idoctest Tests/*.cpp -o "$out/test_runner"
 "$out/test_runner"
 \end{verbatim}
-\src{.github/workflows/firmware.yaml}{105}；\src{Firmware/Tupfile.lua}{459}
+\code{Firmware/CMakeLists.txt}；\code{Firmware/cmake/firmware-sources.cmake}；\src{Firmware/Tests/test_trap_traj.cpp}{59}
 
 HIL 使用经现场核对的 rig 文件；例如在 \code{tools/odrive/tests} 下，用下面的入口跑闭环用例，命令中的路径指向实际设备定义。
 \begin{verbatim}

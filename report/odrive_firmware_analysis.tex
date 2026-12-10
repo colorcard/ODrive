@@ -30,12 +30,13 @@
 \raggedbottom
 \title{\bfseries ODrive v3.x 固件代码分析\\[3pt]\large 架构、实时控制与验证边界}
 \author{}
-\date{2026 年 12 月 9 日}
+\date{2026 年 12 月 10 日}
 \begin{document}
 \maketitle
 
-\noindent\textbf{基线}\quad \code{3a2e4dd1bfbda9e4c534d5c7d8428a99c361e783}\\
-\textbf{版本描述}\quad \code{fw-v0.5.6-5-g3a2e4dd1}\\
+\noindent\textbf{分析基线}\quad \code{3a2e4dd1bfbda9e4c534d5c7d8428a99c361e783}\\
+\textbf{分析版本}\quad \code{fw-v0.5.6-5-g3a2e4dd1}\\
+\textbf{本地构建}\quad \code{a7f89f22} / \code{fw-v0.5.6-52-ga7f89f22}（CMake/Ninja，ARM GCC 13.3.1）\\
 \textbf{参考目标}\quad ODrive \code{v3.6-56V}，STM32F405，双轴
 
 \begin{abstract}
@@ -229,7 +230,9 @@ CPR & 转一圈编码器计多少个数 & 尺子的刻度数 \\
 \end{table}
 
 \section{基线、范围与证据}
-仓库说明公开固件面向 ODrive v3.x。本文以 \code{v3.6-56V} 为板级阅读基准，并追踪其他 v3.x 编译分支；实体板型号和实际运行配置未提供。构建表中列出 v3.1--v3.6 的不同电压变体，还留有 v4 条目，当前检出的 \code{Firmware/Board} 只有 v3 实现。涉及 GPIO、分流、电压分压、制动电阻默认值和 OTP 的结论以对应板版为准。\src{README.md}{1}；\src{Firmware/Tupfile.lua}{314}；\src{Firmware/Board/v3/Inc/board.h}{23}
+仓库说明公开固件面向 ODrive v3.x。本文以 \code{v3.6-56V} 为板级阅读基准，并追踪其他 v3.x 编译分支；实体板型号和实际运行配置未提供。构建表中列出 v3.1--v3.6 的不同电压变体，还留有 v4 条目，当前检出的 \code{Firmware/Board} 只有 v3 实现。涉及 GPIO、分流、电压分压、制动电阻默认值和 OTP 的结论以对应板版为准。\src{README.md}{1}；\code{Firmware/CMakeLists.txt}；\src{Firmware/Board/v3/Inc/board.h}{23}
+
+正文中的源码链接固定到上游分析基线；本地 CMake 构建文件、当前 HEAD 和本机构建结果不套用上游行号，按本仓库路径记录。
 
 文中以固定提交的路径和行号定位源码。频率、相位补偿时差等数值依据代码推导。实际执行的检查独立列在第~\ref{sec:baselines} 节。行为风险来自源码路径与假设输入，需用配套《仿真与验证计划》指定的试验确认。
 
@@ -240,14 +243,26 @@ CPR & 转一圈编码器计多少个数 & 尺子的刻度数 \\
 \midrule
 \code{Firmware/Board/v3} & STM32 启动、时钟、定时器、ADC、DMA、GPIO 和双轴实例 & \code{startup_stm32f405xx.s}、\code{board.cpp}、\code{Src/adc.c}、\code{Src/tim.c} \\
 \code{Firmware/MotorControl} & 轴状态机、运动控制、编码器、FOC、电机辨识、保护和板级配置 & \code{main.cpp}、\code{axis.cpp}、\code{controller.cpp}、\code{motor.cpp}、\code{foc.cpp} \\
-\code{Firmware/Drivers}、\code{ThirdParty} & DRV8301、STM32 Flash、GPIO、SPI 仲裁、HAL、CMSIS、FreeRTOS 和 USB 依赖 & \code{drv8301}、\code{stm32_nvm.c} 及 Tup 包定义 \\
+\code{Firmware/Drivers}、\code{ThirdParty} & DRV8301、STM32 Flash、GPIO、SPI 仲裁、HAL、CMSIS、FreeRTOS 和 USB 依赖 & \code{drv8301}、\code{stm32_nvm.c} 及 \code{cmake/firmware-sources.cmake} 源列表 \\
 \code{Firmware/communication}、\code{Firmware/fibre-cpp} & 主机传输、命令解析、端点分发与 CANSimple & USB、UART、I2C、CAN 服务；YAML 生成的接口 \\
 \code{Firmware/Tests}、\code{tools}、\code{analysis} & 主机测试、台架驱动、Python 工具、分析和模型示例 & doctest、台架 YAML、\code{odrivetool}、仿真脚本 \\
 \bottomrule
 \end{tabularx}
 
 \subsection{构建与接口生成}
-\code{Firmware/Makefile} 先生成 \code{autogen/version.c}，再调用 Tup；Tup 调用 ARM GCC，使用 C99、C++17，v3 目标使用 Cortex-M4 单精度 FPU 及 hard-float ABI。接口源 \code{odrive-interface.yaml} 通过生成器和 Jinja 模板构建 \code{interfaces.hpp}、\code{function_stubs.hpp}、\code{endpoints.hpp}、\code{type_info.hpp}，并在 Makefile 路径更新 Python/Arduino 枚举与 CAN DBC。固件产物包括 ELF、HEX、BIN，调试配置可额外生成反汇编。接口定义、生成结果与配套主机工具应按同一提交关联。CI 定义了板版矩阵，包括 Linux 上的多个 v3 配置及跨平台 v3.6-56V 调试编译。\src{Firmware/Makefile}{30}；\src{Firmware/Tupfile.lua}{337}；\src{Firmware/Tupfile.lua}{423}；\src{.github/workflows/firmware.yaml}{11}
+本地固件构建以 \code{Firmware/CMakeLists.txt} 为唯一入口，使用 CMake 3.21+、Ninja 和
+\code{Firmware/cmake/arm-none-eabi.cmake} 选择 ARM GNU 工具链。\code{cmake/firmware-sources.cmake}
+显式列出 C/C++/ASM 源文件和 include 路径，避免主机 Fibre 源或其他 RTOS 端口进入目标。
+配置项 \code{CONFIG_BOARD_VERSION} 选择 v3.1--v3.6-56V；\code{CONFIG_STRICT=ON} 追加
+\code{-Werror}，\code{CONFIG_USE_LTO=ON} 追加 LTO（默认关闭）。Release 使用 \code{-O2}，
+C99/C++17，Cortex-M4 单精度 FPU 和 hard-float ABI。
+接口源 \code{odrive-interface.yaml} 通过 \code{tools/fibre-tools/interface_generator.py}
+和 Jinja 模板生成 \code{interfaces.hpp}、\code{function_stubs.hpp}、\code{endpoints.hpp}、
+\code{type_info.hpp}；\code{tools/odrive/version.py} 生成 \code{version.c}。这些文件写入
+\code{Firmware/build/autogen}，不修改源码树。CMake 当前只覆盖固件接口头、版本文件和
+ELF/HEX/BIN/MAP 镜像；Python/Arduino 枚举与 CAN DBC 不在该目标中，需要时按工具单独生成。
+编译数据库 \code{compile_commands.json} 也由 CMake 导出，供 IntelliSense 使用。
+本机验证的板版矩阵和产物尺寸见第~\ref{sec:baselines} 节。
 
 \subsection{启动顺序与配置}
 汇编阶段先执行早期启动检查。C++ 入口读取 UID 生成通信序列号，随后执行 \code{system_init()}，按 \code{start_load}、\code{read}、\code{finish_load}、\code{apply} 的顺序加载配置。加载校验或应用失败会清成默认配置并再次应用。板级初始化和 GPIO 复用依赖配置。RTOS 启动任务依次建立 USB、通用 ADC、通信、PWM 输入、绝对编码器片选和驱动/编码器配置，然后启动 PWM/ADC 与模拟输入任务。程序检查双电机的电流测量是否就绪，最多执行约 2 秒的等待循环，随后启动两个轴状态机任务并设置 \code{fully_booted}。这个标志代表启动任务完成，电机校准和闭环准入仍由轴状态决定。\src{Firmware/MotorControl/main.cpp}{519}；\src{Firmware/MotorControl/main.cpp}{597}；\src{Firmware/MotorControl/main.cpp}{643}
@@ -1286,11 +1301,14 @@ STM32F405 配置区以两个 Flash 扇区为交替写入目标。分配表使用
 \midrule
 主机 doctest & macOS arm64，Apple Clang 17.0.0，doctest 2.3.7。26/26 用例通过，1\,433\,270/1\,433\,270 断言通过。 & 主机测试直接编译 \code{Tests/*.cpp}。其中轨迹、速度限制和步进部分在测试文件中自带实现，需要另接生产翻译单元。 \\
 仓库电机示例 & Python 3.12.2，Agg 后端运行 \code{MotorSim.py}。12\,000 个样本均有限，最后记录时刻约 0.249979~s。独立导入并调用 \code{single_step_rk} 复现 \code{NameError}。 & 固定电压开环轨迹。逆变器为占位函数，步进引用全局 \code{d5065}，采样时间轴在第一次积分后仍记录为 0。 \\
-目标构建与台架 & \code{v3.6-56V}、\code{DEBUG=false}、\code{STRICT=false}。ARM GCC 13.3.1 成功生成 ELF、HEX、BIN；\code{size} 给出 text/data/bss 为 374\,888 / 3\,312 / 143\,624~B。 & ARM GCC 15.3.1 在 \code{fibre-cpp/legacy_protocol.cpp} 第 499 行的 \code{operator<<} 重载解析失败。HIL、带电测试和实时测量未执行。 \\
+目标构建与台架 & \code{v3.6-56V}、CMake/Ninja、\code{CMAKE_BUILD_TYPE=Release}、\code{CONFIG_STRICT=OFF}、\code{CONFIG_USE_LTO=OFF}。ARM GCC 13.3.1 成功生成 ELF、HEX、BIN；\code{size} 给出 text/data/bss 为 375\,084 / 3\,316 / 143\,624~B。 & ARM GCC 15.3.1 在 \code{fibre-cpp/legacy_protocol.cpp} 第 499 行的 \code{operator<<} 重载解析失败。HIL、带电测试和实时测量未执行。 \\
 \bottomrule
 \end{tabularx}
 
-两次交叉构建均在基线临时检出执行，由 Tup 生成脚本，\code{USE_LTO=false}。13.3.1 链接日志包含新库系统调用桩与 RWX 段警告；结果证明本组配置能构建，不给出其他板版、工具链或实体板的运行结论。\src{Firmware/fibre-cpp/legacy_protocol.cpp}{499}
+九个目标的交叉构建均在当前仓库的独立 CMake 构建目录执行，使用 ARM GNU Toolchain 13.3.Rel1
+（GCC 13.3.1）、\code{CMAKE_BUILD_TYPE=Release}、\code{CONFIG_STRICT=OFF}、
+\code{CONFIG_USE_LTO=OFF}。13.3.1 链接日志包含 newlib 系统调用桩与 RWX 段警告；
+结果证明本组配置能构建，不给出其他工具链或实体板的运行结论。\src{Firmware/fibre-cpp/legacy_protocol.cpp}{499}
 
 \noindent\textbf{复现主机测试}（在仓库根目录执行）
 \begin{verbatim}
@@ -1300,19 +1318,25 @@ g++ -O3 -std=c++17 -I. -IMotorControl -Ifibre-cpp/include \
     -IDrivers/DRV8301 -Idoctest Tests/*.cpp -o "$out/test_runner"
 "$out/test_runner"
 \end{verbatim}
-\src{Firmware/Tupfile.lua}{459}；\src{Firmware/Tests/test_trap_traj.cpp}{59}；\src{Firmware/Tests/test_runner.cpp}{59}；\src{analysis/Simulation/MotorSim.py}{185}；\src{docs/testing.rst}{11}
+\src{Firmware/Tests/test_trap_traj.cpp}{59}；\src{Firmware/Tests/test_runner.cpp}{59}；\src{analysis/Simulation/MotorSim.py}{185}；\src{docs/testing.rst}{11}
 
 
 \subsection{九种 v3.x 目标的构建矩阵}
-在与正文相同的提交上，使用九个独立检出、ARM GNU Toolchain 13.3.Rel1（GCC 13.3.1）、\code{DEBUG=false}、\code{USE_LTO=false}、\code{STRICT=false} 重跑 Tup 生成脚本。下表每组的 \code{text/data/bss} 为 \code{arm-none-eabi-size} 列值，单位 B。另以 \code{STRICT=true} 独立构建 \code{v3.6-56V}，确认编译命令带 \code{-Werror} 且产物生成。严格与普通构建的 BIN SHA-256 相同，前 16 位为 \code{4a599880caf308f3}。链接器仍报告系统调用 stub 与 RWX 段告警。矩阵说明该版本工具链下的编译和链接结果。复核实板配置、高负载定时、通信和功率保护需独立试验。
+在与正文相同的提交上，使用九个独立 CMake 构建目录、ARM GNU Toolchain 13.3.Rel1（GCC 13.3.1）、
+\code{CMAKE_BUILD_TYPE=Release}、\code{CONFIG_STRICT=OFF}、\code{CONFIG_USE_LTO=OFF}
+完成配置和构建。下表每组的 \code{text/data/bss} 为 \code{arm-none-eabi-size} 列值，单位 B。
+另以 \code{CONFIG_STRICT=ON} 独立构建 \code{v3.6-56V}，确认 \code{compile_commands.json}
+中的编译命令带 \code{-Werror} 且产物生成。严格与普通构建的 BIN SHA-256 相同，前 16 位为
+\code{e14f81355e8319bc}。链接器仍报告系统调用 stub 与 RWX 段告警。矩阵说明该版本工具链下
+的编译和链接结果。复核实板配置、高负载定时、通信和功率保护需独立试验。
 
 \noindent\begin{tabularx}{\linewidth}{@{}Yrrrr@{}}
 \toprule
 目标 & text & data & bss & 构建结果 \\
 \midrule
-\code{v3.1}、\code{v3.2} & 375032 & 3312 & 143624 & 2/2 \\
-\code{v3.3}、\code{v3.4-24V}、\code{v3.4-48V} & 374976 & 3312 & 143624 & 3/3 \\
-\code{v3.5-24V}、\code{v3.5-48V}、\code{v3.6-24V}、\code{v3.6-56V} & 374888 & 3312 & 143624 & 4/4 \\
+\code{v3.1}、\code{v3.2} & 375228 & 3316 & 143624 & 2/2 \\
+\code{v3.3}、\code{v3.4-24V}、\code{v3.4-48V} & 375172 & 3316 & 143624 & 3/3 \\
+\code{v3.5-24V}、\code{v3.5-48V}、\code{v3.6-24V}、\code{v3.6-56V} & 375084 & 3316 & 143624 & 4/4 \\
 \bottomrule
 \end{tabularx}
 
