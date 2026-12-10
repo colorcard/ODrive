@@ -333,6 +333,9 @@ TEST_CASE("signal injection: pitch range and independent voltage-mode guards") {
     Session test;
     CHECK_FALSE(test.axis.audio.start_injection(MotorAudio::TARGET_IQ_CURRENT, 330.0f, 0.05f, 0.2f));
     CHECK(test.axis.audio.start_injection(MotorAudio::TARGET_VQ_VOLTAGE, 330.0f, 0.006f, 0.2f));
+    CHECK(test.axis.audio.get_maximum_iq_frequency() == doctest::Approx(413.8029));
+    Session bright;
+    CHECK(bright.axis.audio.start_injection(MotorAudio::TARGET_IQ_CURRENT, 391.996f, 0.020f, 0.2f));
     signal_injection::CurrentLoop loop;
     loop.target = Target::vq_voltage;
     loop.direct_current_limit = 0.12f;

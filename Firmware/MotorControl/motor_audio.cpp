@@ -66,8 +66,23 @@ float MotorAudio::get_maximum_voltage_frequency() const {
                                                        config.phase_inductance);
 }
 
+float MotorAudio::get_maximum_iq_frequency() const {
+    const auto& config = axis_.motor_.config_;
+    return std::max(get_maximum_frequency(), signal_injection::iq_frequency_limit(
+        current_meas_hz, config.current_control_bandwidth, config.phase_resistance,
+        config.phase_inductance));
+}
+
 float MotorAudio::frequency_limit(signal_injection::Target target) const {
+    if (target == signal_injection::Target::iq_current) {
+        return get_maximum_iq_frequency();
+    }
     return signal_injection::is_voltage(target) ? get_maximum_voltage_frequency() : get_maximum_frequency();
+}
+
+bool MotorAudio::high_pitch_iq(signal_injection::Request request) const {
+    return request.target == signal_injection::Target::iq_current &&
+           request.frequency > get_maximum_frequency();
 }
 
 bool MotorAudio::start(float frequency, float amplitude, float duration) {
@@ -89,7 +104,8 @@ bool MotorAudio::start_injection(uint32_t target, float frequency, float amplitu
         }
         const signal_injection::Request request{frequency, amplitude, duration,
                                                 static_cast<signal_injection::Target>(target)};
-        if (!signal_injection::valid_request(request, frequency_limit(request.target))) {
+        if (!signal_injection::valid_request(request, frequency_limit(request.target)) ||
+            (high_pitch_iq(request) && request.amplitude > signal_injection::max_high_pitch_iq)) {
             request_error_ = ERROR_INVALID_PARAMETER;
             return false;
         }
@@ -199,10 +215,12 @@ bool MotorAudio::run() {
         bandwidth_ = motor.config_.current_control_bandwidth;
         pole_pairs_ = motor.config_.pole_pairs;
         const auto target = request_.target;
+        high_pitch_iq_ = high_pitch_iq(request_);
         volts_per_amp_ = resistance_ + signal_injection::two_pi * request_.frequency * inductance_;
         const float requested_voltage = signal_injection::is_voltage(target)
             ? request_.amplitude : request_.amplitude * volts_per_amp_;
         if (!signal_injection::valid_request(request_, frequency_limit(target)) ||
+            (high_pitch_iq_ && request_.amplitude > signal_injection::max_high_pitch_iq) ||
             !(std::isfinite(resistance_) && resistance_ > 0.0f &&
               std::isfinite(inductance_) && inductance_ > 0.0f) ||
             requested_voltage > signal_injection::voltage_fraction * vbus_voltage ||
@@ -356,8 +374,11 @@ void MotorAudio::update() {
         odrv.oscilloscope_.store_manual(axis_.axis_num_, {previous_reference, telemetry_.id,
             telemetry_.iq, telemetry_.vd, telemetry_.vq, signal_.phase});
         lost_feedback_ticks_ = 0;
+        // The high-pitch current path keeps the raw Iq and tracking checks
+        // and also limits instantaneous current on the full dq vector.
+        const float monitored_limit = high_pitch_iq_ ? std::min(current_limit, 0.30f) : current_limit;
         switch (monitor_.check(target, telemetry_, signal_.reference, std::min(request_.amplitude, cap),
-                              current_limit, static_cast<uint32_t>(current_meas_hz / 200))) {
+                              monitored_limit, static_cast<uint32_t>(current_meas_hz / 200))) {
             case signal_injection::FeedbackFault::over_current: fault(ERROR_OVER_CURRENT); return;
             case signal_injection::FeedbackFault::unexpected_iq: fault(ERROR_UNEXPECTED_IQ); return;
             case signal_injection::FeedbackFault::unexpected_id: fault(ERROR_UNEXPECTED_ORTHOGONAL_CURRENT); return;

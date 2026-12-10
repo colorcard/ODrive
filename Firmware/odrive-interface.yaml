@@ -590,6 +590,7 @@ interfaces:
       actual_frequency: {type: readonly float32, unit: Hz, c_getter: get_actual_frequency()}
       actual_amplitude: {type: readonly float32, c_getter: get_actual_amplitude(), doc: Peak envelope in A for current targets or V for voltage targets.}
       maximum_frequency: {type: readonly float32, unit: Hz, c_getter: get_maximum_frequency()}
+      maximum_iq_frequency: {type: readonly float32, unit: Hz, c_getter: get_maximum_iq_frequency()}
       maximum_voltage_frequency: {type: readonly float32, unit: Hz, c_getter: get_maximum_voltage_frequency()}
       phase: {type: readonly float32, unit: rad, c_getter: get_phase()}
       target: {type: readonly Target, c_getter: get_target()}

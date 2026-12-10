@@ -15,6 +15,7 @@ constexpr float max_amplitude = 0.20f;
 constexpr float min_duration = 0.05f;
 constexpr float max_duration = 3.0f;
 constexpr float fade_time = 0.020f;
+constexpr float max_high_pitch_iq = 0.025f;
 constexpr float current_fraction = 0.25f;
 // Half of the FOC linear voltage-vector allowance (0.8 * Vbus / sqrt(3)).
 constexpr float voltage_fraction = 0.230940108f;
@@ -58,6 +59,16 @@ inline float voltage_frequency_limit(float sample_rate, float resistance, float 
     // Sample the voltage waveform at least 16 times per period and keep the
     // tone below the electrical R/L pole. The injected axis does not use PI.
     return std::min(sample_rate / 16.0f, resistance / (two_pi * inductance));
+}
+
+inline float iq_frequency_limit(float sample_rate, float bandwidth, float resistance, float inductance) {
+    if (!(std::isfinite(bandwidth) && bandwidth > 0.0f)) {
+        return 0.0f;
+    }
+    // Bounded, low-current feedforward extends the pitch range without
+    // opening the q-axis current loop or increasing its feedback gain.
+    return std::min(voltage_frequency_limit(sample_rate, resistance, inductance),
+                    2.0f * bandwidth / two_pi);
 }
 
 struct Request {

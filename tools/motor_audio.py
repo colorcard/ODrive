@@ -12,7 +12,7 @@ class Status(IntEnum):
 
 
 IDLE = 1
-VQ_VOLTAGE = 3
+IQ_CURRENT = 1
 ODE_TO_JOY = (
     ("E2", 1), ("E2", 1), ("F2", 1), ("G2", 1),
     ("G2", 1), ("F2", 1), ("E2", 1), ("D2", 1),
@@ -22,11 +22,11 @@ ODE_TO_JOY = (
 NOTE_HZ = {"C2": 65.406, "D2": 73.416, "E2": 82.407, "F2": 87.307, "G2": 97.999}
 
 
-def play_note(axis, frequency, amplitude, duration, *, voltage=False):
+def play_note(axis, frequency, amplitude, duration, *, q_axis=False):
     audio = axis.motor_audio
     if axis.current_state != IDLE or axis.motor.is_armed:
         raise RuntimeError("Axis must be idle and disarmed")
-    max_hz = audio.maximum_voltage_frequency if voltage else audio.maximum_frequency
+    max_hz = audio.maximum_iq_frequency if q_axis else audio.maximum_frequency
     if not 20.0 <= frequency <= max_hz:
         raise ValueError(f"{frequency:g} Hz exceeds the current frequency range")
     axis.controller.input_pos = axis.encoder.pos_estimate
@@ -35,7 +35,7 @@ def play_note(axis, frequency, amplitude, duration, *, voltage=False):
     watchdog_enabled = axis.config.enable_watchdog
     if watchdog_enabled:
         axis.watchdog_feed()
-    accepted = (audio.start_injection(VQ_VOLTAGE, frequency, amplitude, duration) if voltage
+    accepted = (audio.start_injection(IQ_CURRENT, frequency, amplitude, duration) if q_axis
                 else audio.start(frequency, amplitude, duration))
     if not accepted:
         raise RuntimeError(f"start rejected: request_error={int(audio.request_error)}")
@@ -85,11 +85,11 @@ def main():
 
     # The host supplies the next note only after the preceding session disarms.
     # The firmware generates every sample within a note.
-    voltage = args.demo == "bright"
-    pitch = 4 if voltage else 1
-    peak = 0.006 if voltage else 0.05
-    beat_seconds = 0.36 if voltage else 0.32
-    max_hz = axis.motor_audio.maximum_voltage_frequency if voltage else axis.motor_audio.maximum_frequency
+    q_axis = args.demo == "bright"
+    pitch = 4 if q_axis else 1
+    peak = 0.020 if q_axis else 0.05
+    beat_seconds = 0.36 if q_axis else 0.32
+    max_hz = axis.motor_audio.maximum_iq_frequency if q_axis else axis.motor_audio.maximum_frequency
     highest_note = pitch * max(NOTE_HZ.values())
     if highest_note > max_hz:
         raise ValueError(f"The melody requires {highest_note:.1f} Hz, but this axis allows {max_hz:.1f} Hz")
@@ -97,7 +97,7 @@ def main():
     for note, beats in ODE_TO_JOY:
         # Keep the mechanical rest between notes and account for the 100 ms
         # static qualification before each one.
-        play_note(axis, pitch * NOTE_HZ[note], peak, max(0.05, beat_seconds * beats - 0.10), voltage=voltage)
+        play_note(axis, pitch * NOTE_HZ[note], peak, max(0.05, beat_seconds * beats - 0.10), q_axis=q_axis)
         if abs(axis.encoder.shadow_count - start_count) > axis.encoder.config.cpr // 200:
             raise RuntimeError("Encoder position drifted during the sequence")
 

@@ -26,6 +26,7 @@ public:
     float get_injection_setpoint() const { return signal_.reference; }
     Target get_target() const { return static_cast<Target>(request_.target); }
     float get_maximum_frequency() const;
+    float get_maximum_iq_frequency() const;
     float get_maximum_voltage_frequency() const;
     uint32_t get_trace_samples() const;
     Status get_status() const { return status_; }
@@ -35,6 +36,7 @@ public:
 
 private:
     float frequency_limit(signal_injection::Target target) const;
+    bool high_pitch_iq(signal_injection::Request request) const;
     volatile Status status_ = STATUS_IDLE;
     volatile Error error_ = ERROR_NONE;
     volatile Error request_error_ = ERROR_NONE;
@@ -61,6 +63,7 @@ private:
     float2D idq_{0.0f, 0.0f};
     float2D feedforward_voltage_{0.0f, 0.0f};
     volatile bool stop_requested_ = false;
+    bool high_pitch_iq_ = false;
     uint32_t start_count_ = 0;
     uint32_t stationary_ticks_ = 0;
     uint32_t lost_feedback_ticks_ = 0;

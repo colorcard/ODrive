@@ -17,7 +17,7 @@
 
 | 参数 | 固件范围 |
 | --- | --- |
-| `frequency` | 电流目标为 20 Hz 至 `min(控制频率/16, 0.5 × 电流环带宽/(2π))`，带宽 1300 rad/s 时约 103.45 Hz。直接电压目标为 20 Hz 至 `min(控制频率/16, R/(2πL))`，X2212 台架为 500 Hz。两者均检查电压裕量 |
+| `frequency` | Id 电流目标为 20 Hz 至 `min(控制频率/16, 0.5 × 电流环带宽/(2π))`，带宽 1300 rad/s 时约 103.45 Hz。直接电压目标为 20 Hz 至 `min(控制频率/16, R/(2πL))`，X2212 台架为 500 Hz。Iq 高音区另受 `2 × 电流环带宽/(2π)` 限制，台架约 413.80 Hz。所有路径都检查电压裕量 |
 | `amplitude` | 请求峰值 0.01–0.20 A，负 Id 采用相同绝对上限。实时峰值同时受有效相电流限值的 25% 和电压裕量约束 |
 | `duration` | 0.05–3.0 s，包含约 20 ms 的起振和衰减 |
 | 可用电压 | 按保守估算 `Ipk × (R + 2πfL)` 与 FOC 圆限幅的 50% 比较，起放时超出则拒绝使能，运行中母线下降时降额 |
@@ -27,7 +27,7 @@
 | 目标参数 | 注入点与峰值范围 | 监测 |
 | --- | --- | --- |
 | 0 `ID_CURRENT` | Id 电流给定，0.01–0.20 A | Iq 异常与 Id 跟踪 |
-| 1 `IQ_CURRENT` | Iq 电流给定，0.01–0.06 A | Id 异常与 Iq 跟踪。Iq 注入会直接激励转矩 |
+| 1 `IQ_CURRENT` | Iq 电流给定，0.01–0.06 A。超过常规电流频率上限时只允许 0.01–0.025 A | Id 异常、Iq 跟踪和原始 Iq 峰值。高音区另有 0.30 A 瞬时电流矢量上限，受有效限流约束。Iq 注入会直接激励转矩 |
 | 2 `VD_VOLTAGE` | Vd 电压，0.001–0.020 V | 注入轴原始峰值和电流矢量 RMS 上限 0.20 A，随有效电流降额 |
 | 3 `VQ_VOLTAGE` | Vq 电压，0.001–0.010 V | 注入轴原始峰值和电流矢量 RMS 上限 0.12 A，随有效电流降额。Vq 注入会产生转矩电流 |
 
@@ -57,7 +57,8 @@ print(audio.status, audio.is_playing, audio.elapsed_time, audio.stop_reason)
 | `status` | 0 空闲，1 已排队，2 检查静止，3 待使能，4 播放，5 淡出，6 完成，7 停止，8 故障 |
 | `request_error`、`error` | 请求拒绝原因与已接受会话的终止故障分别记录。枚举见 YAML |
 | `stop_reason` | 0 无，1 定时结束，2 用户停止，3 外部轴状态切换，4 故障 |
-| `maximum_frequency`、`maximum_voltage_frequency`、`actual_frequency`、`actual_amplitude`、`phase` | 电流和电压目标各自的频率上限、播放频率、当前包络峰值及相位 |
+| `maximum_frequency`、`maximum_iq_frequency`、`maximum_voltage_frequency` | Id、Iq 和电压目标各自的频率上限 |
+| `actual_frequency`、`actual_amplitude`、`phase` | 播放频率、当前包络峰值及相位 |
 | `Id_setpoint`、`Iq_setpoint`、`Id_measured`、`Iq_measured`、`Vd`、`Vq` | 电流给定、原始反馈和限幅后的 dq 电压指令，会话结束后保留最后一拍反馈供诊断 |
 | `feedback_valid`、`shaft_velocity` | 会话是否捕获过 FOC 样本和最近轴速度，单位圈/秒 |
 | `current_limited`、`voltage_limited`、`voltage_saturated` | 电流预算降额、电压预算降额、实际 FOC 调制圆限幅 |
@@ -72,7 +73,7 @@ print(audio.status, audio.is_playing, audio.elapsed_time, audio.stop_reason)
 
 `-P` 让 Python 使用虚拟环境里的 ODrive 包，避免被仓库内同名包遮蔽。示例不会校准或清除设备错误。`sequence` 逐音符播放低八度《欢乐颂》开头四小节。每个音符结束后撤销 PWM，再经过下一次静止检查。音符定时和波形由固件生成，间隙受 Fibre 往返和静止资格检查影响。
 
-`bright` 通过 q 轴直接注入 6 mV 峰值，把同一段移高两个八度至约 262–392 Hz，并稍放慢节奏。音高由控制环内的相位发生器生成，PWM 载波频率保持原值。
+`bright` 用带绕组电压前馈的 q 轴电流注入，把同一段移高两个八度至约 262–392 Hz，峰值给定 0.020 A，并稍放慢节奏。q 轴电流 PI 仍闭环工作，PWM 载波频率保持原值。
 
 ## 本地验证
 
