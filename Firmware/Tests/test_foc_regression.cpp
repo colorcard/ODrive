@@ -124,6 +124,7 @@ TEST_CASE("FOC: direct voltage passes the modulation limiter and can trip on raw
     loop.foc.motor_audio_loop_ = &audio;
     loop.idq = {0.0f, 0.0f};
     audio.direct_current_limit = 0.12f;
+    audio.direct_vector_peak_limit = 0.30f;
     SUBCASE("d-axis voltage") {
         audio.target = signal_injection::Target::vd_voltage;
         loop.vdq = {20.0f, 0.0f};
@@ -143,7 +144,7 @@ TEST_CASE("FOC: direct voltage passes the modulation limiter and can trip on raw
     CHECK(audio.feedback.saturated);
     CHECK(std::hypot(audio.feedback.vd, audio.feedback.vq) ==
           doctest::Approx(0.8 * 12 / std::sqrt(3.0)));
-    REQUIRE(foc.on_measurement(12.0f, std::array<float,3>{0.16f,-0.08f,-0.08f}, 0) ==
+    REQUIRE(foc.on_measurement(12.0f, std::array<float,3>{0.31f,-0.155f,-0.155f}, 0) ==
             Motor::ERROR_NONE);
     CHECK(foc.get_output(0, pwm, &ibus) == Motor::ERROR_CURRENT_LIMIT_VIOLATION);
 }

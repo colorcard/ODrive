@@ -50,6 +50,16 @@ inline float frequency_limit(float sample_rate, float bandwidth) {
     return std::min(sample_rate / 16.0f, 0.5f * bandwidth / two_pi);
 }
 
+inline float voltage_frequency_limit(float sample_rate, float resistance, float inductance) {
+    if (!(std::isfinite(resistance) && resistance > 0.0f &&
+          std::isfinite(inductance) && inductance > 0.0f)) {
+        return 0.0f;
+    }
+    // Sample the voltage waveform at least 16 times per period and keep the
+    // tone below the electrical R/L pole. The injected axis does not use PI.
+    return std::min(sample_rate / 16.0f, resistance / (two_pi * inductance));
+}
+
 struct Request {
     float frequency;
     float amplitude;
@@ -163,6 +173,7 @@ struct CurrentLoop {
     Feedback feedback;
     Target target = Target::id_current;
     float direct_current_limit = 0.0f;
+    float direct_vector_peak_limit = 0.0f;
     std::array<float, 3> pwm_remainder{};
 
     void condition(float& id_error, float& iq_error, float& kp, float& ki) {
@@ -174,9 +185,19 @@ struct CurrentLoop {
         ki *= 0.5f;
     }
 
-    bool valid_direct_current(float id, float iq) const {
-        return std::isfinite(id) && std::isfinite(iq) && direct_current_limit > 0.0f &&
-               id * id + iq * iq <= direct_current_limit * direct_current_limit;
+    bool valid_direct_current(float id, float iq) {
+        if (!(std::isfinite(id) && std::isfinite(iq) && direct_current_limit > 0.0f)) {
+            return false;
+        }
+        const float injected_current = is_q_axis(target) ? iq : id;
+        const float vector_energy = id * id + iq * iq;
+        // Keep the injected-axis peak limit on raw samples. Also enforce the
+        // same budget on vector RMS over ~4 ms, with an independent raw vector
+        // ceiling for transients on either axis.
+        vector_energy_ += (vector_energy - vector_energy_) * (1.0f / 32.0f);
+        return std::abs(injected_current) <= direct_current_limit &&
+               vector_energy <= direct_vector_peak_limit * direct_vector_peak_limit &&
+               vector_energy_ <= direct_current_limit * direct_current_limit;
     }
 
     uint16_t quantize(size_t phase, float ideal_ticks, uint16_t period_ticks) {
@@ -190,6 +211,7 @@ struct CurrentLoop {
 private:
     float id_error_ = 0.0f;
     float iq_error_ = 0.0f;
+    float vector_energy_ = 0.0f;
 };
 
 enum class FeedbackFault { none, over_current, unexpected_iq, unexpected_id, tracking, saturation };

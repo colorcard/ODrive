@@ -26,6 +26,7 @@ public:
     float get_injection_setpoint() const { return signal_.reference; }
     Target get_target() const { return static_cast<Target>(request_.target); }
     float get_maximum_frequency() const;
+    float get_maximum_voltage_frequency() const;
     uint32_t get_trace_samples() const;
     Status get_status() const { return status_; }
     Error get_error() const { return error_; }
@@ -33,6 +34,7 @@ public:
     StopReason get_stop_reason() const { return stop_reason_; }
 
 private:
+    float frequency_limit(signal_injection::Target target) const;
     volatile Status status_ = STATUS_IDLE;
     volatile Error error_ = ERROR_NONE;
     volatile Error request_error_ = ERROR_NONE;

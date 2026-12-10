@@ -324,3 +324,25 @@ TEST_CASE("signal injection: a bipolar tracking error eventually stops the tone"
     }
     CHECK(fault == signal_injection::FeedbackFault::tracking);
 }
+
+TEST_CASE("signal injection: pitch range and independent voltage-mode guards") {
+    using signal_injection::Target;
+    CHECK(signal_injection::voltage_frequency_limit(8000.0f, 0.115f, 15.49e-6f) == 500.0f);
+    CHECK(signal_injection::voltage_frequency_limit(8000.0f, 0.115f, 1.0e-3f) ==
+          doctest::Approx(0.115 / (6.283185307 * 1.0e-3)));
+    Session test;
+    CHECK_FALSE(test.axis.audio.start_injection(MotorAudio::TARGET_IQ_CURRENT, 330.0f, 0.05f, 0.2f));
+    CHECK(test.axis.audio.start_injection(MotorAudio::TARGET_VQ_VOLTAGE, 330.0f, 0.006f, 0.2f));
+    signal_injection::CurrentLoop loop;
+    loop.target = Target::vq_voltage;
+    loop.direct_current_limit = 0.12f;
+    loop.direct_vector_peak_limit = 0.30f;
+    CHECK(loop.valid_direct_current(0.25f, 0.02f));  // isolated orthogonal spike
+    CHECK_FALSE(loop.valid_direct_current(0.0f, 0.121f));
+    CHECK_FALSE(loop.valid_direct_current(0.301f, 0.0f));
+    bool accepted = true;
+    for (int sample = 0; sample < 128 && accepted; ++sample) {
+        accepted = loop.valid_direct_current(0.15f, 0.0f);
+    }
+    CHECK_FALSE(accepted);  // sustained orthogonal current still trips
+}

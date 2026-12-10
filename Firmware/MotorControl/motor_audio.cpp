@@ -60,6 +60,16 @@ float MotorAudio::get_maximum_frequency() const {
                                         axis_.motor_.config_.current_control_bandwidth);
 }
 
+float MotorAudio::get_maximum_voltage_frequency() const {
+    const auto& config = axis_.motor_.config_;
+    return signal_injection::voltage_frequency_limit(current_meas_hz, config.phase_resistance,
+                                                       config.phase_inductance);
+}
+
+float MotorAudio::frequency_limit(signal_injection::Target target) const {
+    return signal_injection::is_voltage(target) ? get_maximum_voltage_frequency() : get_maximum_frequency();
+}
+
 bool MotorAudio::start(float frequency, float amplitude, float duration) {
     return start_injection(TARGET_ID_CURRENT, frequency, amplitude, duration);
 }
@@ -79,7 +89,7 @@ bool MotorAudio::start_injection(uint32_t target, float frequency, float amplitu
         }
         const signal_injection::Request request{frequency, amplitude, duration,
                                                 static_cast<signal_injection::Target>(target)};
-        if (!signal_injection::valid_request(request, get_maximum_frequency())) {
+        if (!signal_injection::valid_request(request, frequency_limit(request.target))) {
             request_error_ = ERROR_INVALID_PARAMETER;
             return false;
         }
@@ -192,7 +202,7 @@ bool MotorAudio::run() {
         volts_per_amp_ = resistance_ + signal_injection::two_pi * request_.frequency * inductance_;
         const float requested_voltage = signal_injection::is_voltage(target)
             ? request_.amplitude : request_.amplitude * volts_per_amp_;
-        if (!signal_injection::valid_request(request_, get_maximum_frequency()) ||
+        if (!signal_injection::valid_request(request_, frequency_limit(target)) ||
             !(std::isfinite(resistance_) && resistance_ > 0.0f &&
               std::isfinite(inductance_) && inductance_ > 0.0f) ||
             requested_voltage > signal_injection::voltage_fraction * vbus_voltage ||
@@ -325,6 +335,7 @@ void MotorAudio::update() {
         // before returning any duty. This also follows thermal derating.
         current_loop_.direct_current_limit = std::min(signal_injection::current_fraction * current_limit,
             signal_injection::is_q_axis(target) ? 0.12f : 0.20f);
+        current_loop_.direct_vector_peak_limit = std::min(current_limit, 0.30f);
     }
     if (qualifying) {
         if (++stationary_ticks_ >= static_cast<uint32_t>(current_meas_hz / 10)) {
