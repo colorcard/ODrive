@@ -56,6 +56,23 @@ canvas{display:block;width:100%}
 .view-tools label{display:flex;align-items:center;gap:6px;color:var(--muted);font-size:.8rem}
 .view-tools input{width:74px;accent-color:var(--teal)}
 .view-tools [hidden],.plot-bar[hidden]{display:none}
+.scene-deck{display:grid;grid-template-columns:minmax(0,1.55fr) minmax(256px,1fr);gap:10px}
+.insight{display:grid;align-content:start;gap:11px;min-width:0;background:linear-gradient(155deg,#172b3d,#101e2d 65%);border:1px solid #36526c;border-radius:13px;padding:13px}
+.insight h3{font-size:1.1rem;line-height:1.35}
+.insight p{font-size:.87rem;color:#b3c6db}
+.insight .conclusion{color:#dbf8f3;border-left:2px solid var(--teal);padding-left:9px}
+.insight-actions{display:flex;flex-wrap:wrap;gap:6px}
+.insight-actions button{min-height:34px;font-size:.8rem;padding:4px 9px}
+#insight-frames{height:153px;border:1px solid #354d64;border-radius:9px;background:#0b1623}
+.insight [hidden]{display:none!important}
+.signal-rows{display:grid;gap:7px}
+.signal-row{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:2px 8px}
+.signal-name{font-size:.8rem;color:#c4d4e4}
+.signal-value{color:var(--ink);font:700 .85rem ui-monospace,SFMono-Regular,monospace}
+.signal-track{position:relative;grid-column:1/-1;height:7px;background:#26394c;border-radius:5px;overflow:hidden}
+.signal-track::before{content:"";position:absolute;left:var(--zero,50%);height:100%;width:1px;background:#8aa3b7}
+.signal-fill{position:absolute;height:100%;left:var(--start);width:var(--size);background:var(--ink);border-radius:4px}
+.insight-formula{background:#0c1927;border:1px solid #2b455b;border-radius:9px;padding:8px 9px;white-space:pre-line;font:.8rem/1.65 ui-monospace,SFMono-Regular,monospace;color:#d8e7ff;overflow-wrap:anywhere}
 #wave{height:157px;touch-action:pan-y}
 #wave[data-scrub=true]{cursor:crosshair}
 .plot-bar{padding:8px 12px;border-top:1px solid #223348;display:flex;align-items:center;gap:8px 18px;justify-content:space-between;flex-wrap:wrap;color:var(--muted);font-size:.8rem}
@@ -93,15 +110,17 @@ summary{cursor:pointer;font-weight:700;color:#c8daed}
 #quiz-result:not(:empty){margin-top:8px;color:var(--teal)}
 footer{padding:13px 0 26px;border-top:1px solid var(--line);color:var(--muted);font-size:.86rem}
 @media(max-width:900px){.workbench{grid-template-columns:minmax(0,1fr) 278px}.shell{width:min(100% - 32px,1280px)}.visual{padding:12px}.stage-nav button{padding:8px}}
+@media(max-width:1080px){.scene-deck{grid-template-columns:minmax(0,1fr)}.insight{grid-row:1}}
 @media(max-width:720px){
   .workbench{grid-template-columns:minmax(0,1fr);gap:12px}
-  .visual,.side{display:contents}
+  .visual,.side,.scene-deck{display:contents}
   .section-head{order:0;align-items:center;margin:0}
-  .scene-plot{order:1}
-  .readouts{order:2;margin:0}
-  .control-card{order:3}
-  .wave-plot{order:4}
-  .lesson{order:5}
+  .insight{order:1;grid-row:auto}
+  .scene-plot{order:2}
+  .readouts{order:3;margin:0}
+  .control-card{order:4}
+  .wave-plot{order:5}
+  .lesson{order:6}
   .hero{align-items:start;display:block}.model{display:inline-block;margin-top:12px}
   .stage-nav{grid-template-columns:repeat(3,1fr)}
   .experiments{grid-template-columns:1fr}
@@ -122,6 +141,7 @@ footer{padding:13px 0 26px;border-top:1px solid var(--line);color:var(--muted);f
 <section class="workbench" id="workbench" role="tabpanel">
   <div class="card visual">
     <div class="section-head"><div><p class="stage-group" id="stage-group"></p><h2 id="stage-title"></h2></div><div class="actions"><button id="play" class="primary" type="button"></button><button id="step" class="secondary" type="button">单步</button><button id="reset" class="secondary" type="button">复位</button></div></div>
+    <div class="scene-deck">
     <div class="plot scene-plot">
       <div class="view-tools" aria-label="电机视图">
         <div><button type="button" class="secondary" id="view-3d">3D 电机</button><button type="button" class="secondary" id="view-2d">2D 示意</button></div>
@@ -135,6 +155,15 @@ footer{padding:13px 0 26px;border-top:1px solid var(--line);color:var(--muted);f
         <span>拖动或按方向键旋转视角</span>
         <div class="legend"><span class="key" style="--key:#ff9bb4">磁钢 N 极</span><span class="key" style="--key:#90c1fb">磁钢 S 极</span></div>
       </div>
+    </div>
+    <section class="insight" aria-labelledby="insight-title">
+      <h3 id="insight-title"></h3><p id="insight-prompt"></p>
+      <div class="insight-actions" id="insight-actions"></div>
+      <canvas id="insight-frames" role="img"></canvas>
+      <div class="signal-rows" id="signal-rows"></div>
+      <div class="insight-formula" id="insight-formula"></div>
+      <p class="conclusion" id="insight-conclusion"></p>
+    </section>
     </div>
     <div id="readouts" class="readouts"></div>
     <div class="plot wave-plot"><canvas id="wave" tabindex="0"></canvas><div class="plot-bar"><span id="wave-caption"></span><div class="legend" id="wave-legend"></div></div></div>
@@ -193,7 +222,8 @@ const stages = [
 const constants = {R:.11495, L:15.49e-6, Ts:125e-6, bw:1300};
 const initial = {angle:36, amp:.80, direct:0, offset:0, reference:.8, bus:12, integral:true, vd:0, vq:1.8, common:true};
 const state = {...initial, stage:0, playing:false};
-const pi = {i:0, integral:0, raw:0, applied:0, t:0, samples:[]};
+const pi = {i:0,integral:0,raw:0,applied:0,t:0,samples:[],startup:[],follow:false};
+const piExample = {withIntegral:{i:0,integral:0}, proportional:{i:0,integral:0}};
 const phases = ['Ia','Ib','Ic'];
 const phaseColors = [color.a,color.b,color.c];
 const rad = (d) => d * Math.PI / 180;
@@ -208,37 +238,47 @@ function currents(angle) {
   const a=abc[0], b=(abc[1]-abc[2])/Math.sqrt(3);
   return {abc, a, b, d:a*Math.cos(e)+b*Math.sin(e), q:-a*Math.sin(e)+b*Math.cos(e)};
 }
-function voltages(angle) {
+function voltages(angle,common=state.common) {
   const [a,b] = rotate(state.vd,state.vq,rad(angle+state.offset));
   const abc = inverseClarke(a,b);
-  const zero = state.common ? (Math.max(...abc)+Math.min(...abc))/2 : 0;
+  const zero = common ? (Math.max(...abc)+Math.min(...abc))/2 : 0;
   const raw = abc.map((v)=>.5+(v-zero)/state.bus);
   const duty = raw.map((v)=>clamp(v,0,1));
   const mean = duty.reduce((acc,d)=>acc+d,0)/3;
   return {a,b,abc,duty,avg:duty.map((d)=>state.bus*(d-mean)), clipped:raw.some((d)=>d<0||d>1), zero};
 }
 const voltageLimit = ()=>.8*state.bus/Math.sqrt(3);
-function evaluatePI() {
-  pi.error = state.reference-pi.i;
-  pi.p = constants.L*constants.bw*pi.error;
-  pi.raw = pi.p + (state.integral ? pi.integral : 0);
-  pi.applied = clamp(pi.raw,-voltageLimit(),voltageLimit());
-  pi.saturated = Math.abs(pi.raw)>voltageLimit();
+function evaluatePI(controller=pi,useIntegral=state.integral) {
+  controller.error = state.reference-controller.i;
+  controller.p = constants.L*constants.bw*controller.error;
+  controller.raw = controller.p + (useIntegral ? controller.integral : 0);
+  controller.applied = clamp(controller.raw,-voltageLimit(),voltageLimit());
+  controller.saturated = Math.abs(controller.raw)>voltageLimit();
 }
 function resetPI() {
-  Object.assign(pi,{i:0,integral:0,t:0,samples:[]});
+  Object.assign(pi,{i:0,integral:0,t:0,samples:[],startup:[],follow:false});
+  Object.assign(piExample.withIntegral,{i:0,integral:0});
+  Object.assign(piExample.proportional,{i:0,integral:0});
   evaluatePI();
   recordPI();
 }
 function recordPI() {
-  pi.samples.push({t:pi.t, i:pi.i, ref:state.reference});
+  const sample={t:pi.t,i:pi.i,ref:state.reference,
+    pOnly:piExample.proportional.i,withIntegral:piExample.withIntegral.i};
+  pi.samples.push(sample);
+  if(pi.startup.length<241)pi.startup.push(sample);
   if (pi.samples.length>241) pi.samples.shift();
 }
+function advancePI(controller,useIntegral) {
+  evaluatePI(controller,useIntegral);
+  if(useIntegral) controller.integral = controller.saturated ? .99*controller.integral : controller.integral+constants.R*constants.bw*controller.error*constants.Ts;
+  const steady = controller.applied/constants.R;
+  controller.i = steady+(controller.i-steady)*Math.exp(-constants.R*constants.Ts/constants.L);
+}
 function tickPI() {
-  evaluatePI();
-  if(state.integral) pi.integral = pi.saturated ? .99*pi.integral : pi.integral+constants.R*constants.bw*pi.error*constants.Ts;
-  const steady = pi.applied/constants.R;
-  pi.i = steady+(pi.i-steady)*Math.exp(-constants.R*constants.Ts/constants.L);
+  advancePI(pi,state.integral);
+  advancePI(piExample.withIntegral,true);
+  advancePI(piExample.proportional,false);
   pi.t += constants.Ts;
   evaluatePI();
   recordPI();
@@ -317,7 +357,7 @@ function selectStage(index) {
   if(index!==3){$('wave').setAttribute('aria-valuemin','0');$('wave').setAttribute('aria-valuemax','360')}
   else for(const a of ['aria-valuemin','aria-valuemax','aria-valuenow','aria-valuetext']) $('wave').removeAttribute(a);
   evaluatePI();
-  buildControls();syncView();draw();
+  buildControls();setupInsight();syncView();draw();
 }
 function surface(id) {
   const canvas=$(id), box=canvas.getBoundingClientRect();
@@ -625,7 +665,11 @@ function chartSeries(){
     const trace=[series('iα',color.x,(t)=>currents(t).a),series('iβ',color.y,(t)=>currents(t).b)];
     return n===2?trace.concat(series('Id',color.b,(t)=>currents(t).d),series('Iq',color.c,(t)=>currents(t).q)):trace;
   }
-  if(n===3)return [series('给定 Iq*',color.b,(x)=>x.ref),series('反馈 Iq',color.a,(x)=>x.i)];
+  if(n===3)return [
+    series('给定 Iq*',color.b,(x)=>x.ref),
+    series(state.integral?'仅 P 对照':'PI 对照',color.x,(x)=>state.integral?x.pOnly:x.withIntegral),
+    series('当前控制器 Iq',color.a,(x)=>x.i)
+  ];
   if(n===4)return ['Va','Vb','Vc'].map((p,j)=>series(p,phaseColors[j],(t)=>voltages(t).abc[j]));
   return [series('给定 Vab',color.x,(t)=>{const v=voltages(t);return v.abc[0]-v.abc[1]}),
     series('有效 Vab',color.a,(t)=>{const v=voltages(t);return v.avg[0]-v.avg[1]})];
@@ -634,11 +678,11 @@ const plotMargins={left:48,right:25};
 function waveChart(traces) {
   const {ctx,w,h}=surface('wave'),isPI=state.stage===3;
   const left=plotMargins.left,right=w-plotMargins.right,top=16,bottom=h-24;
-  const samples=isPI?pi.samples:Array.from({length:121},(_,j)=>j*3);
+  const samples=isPI?(pi.follow?pi.samples:pi.startup):Array.from({length:121},(_,j)=>j*3);
   const plotValues=traces.map((line)=>samples.map(line.value));
   const limit=Math.max(isPI?1.12:state.stage>=4?2:1.05,...plotValues.flat().map(Math.abs))*1.06;
   const start=isPI?samples[0].t:0;
-  const end=isPI?Math.max(start+.03,pi.t):360;
+  const end=isPI?Math.max(start+.03,samples.at(-1).t):360;
   const axesLimit=Math.floor(limit*10)/10;
   const y=(v)=>top+(bottom-top)*(1-v/limit)/2;
   const x=(t)=>left+(right-left)*(t-start)/(end-start);
@@ -653,7 +697,7 @@ function waveChart(traces) {
   }
   for(const [k,line] of traces.entries()){
     const points=samples.map((sample,j)=>[x(isPI?sample.t:sample),y(plotValues[k][j])]);
-    const dash=(state.stage===2&&k<2)||(state.stage===5&&k===1)?[5,4]:[];
+    const dash=(state.stage===2&&k<2)||((state.stage===5||state.stage===3)&&k===1)?[5,4]:[];
     path(ctx,points,line.ink,dash.length?1.5:2,dash);
     if(isPI)circle(ctx,...points.at(-1),3,null,line.ink);
   }
@@ -682,6 +726,162 @@ function readouts(data) {
 }
 const aMetric=(name,v,ink)=>[name,fmt(v)+' A',ink];
 const vMetric=(name,v,ink)=>[name,fmt(v,3)+' V',ink];
+const insightLessons = [
+  {title:'两路采样，算出第三相',prompt:'先看 B、C 的正负号。中线是 0 A，向左表示负电流。',
+    actions:[['看 A 相过零',{angle:0,amp:.8,direct:0}],['转过 90°',turnQuarter]]},
+  {title:'三相电流，合成一个箭头',prompt:'α 指向 A 相，β 与 α 垂直。两条投影一起定位同一个箭头。',
+    actions:[['对齐 α 轴',{angle:270,amp:.8,direct:0}],['转到 β 轴',{angle:0,amp:.8,direct:0}]]},
+  {title:'同一电流，两个观察位置',prompt:'左边站在定子上看，右边跟着转子坐标看。两张图画的是同一支箭头。',
+    actions:[['角度对准',{offset:0}],['偏差 30°',{offset:30}],['转过 90°',turnQuarter]]},
+  {title:'同一给定，对比 P 和 PI',prompt:'两套控制器从零电流同时起跑。波形里可以直接比较谁更接近给定。',
+    actions:[['用 12 V 重跑',{bus:12,reference:.8,integral:true},true],['用低电压重跑',{bus:.15,reference:1,integral:true},true]]},
+  {title:'一个电压箭头，三相指令',prompt:'电流环给出 Vd、Vq，逆变换用编码器角度把这个电压分配到三相。',
+    actions:[['给正 Vq',{vd:0,vq:1.8}],['给负 Vq',{vd:0,vq:-1.8}]]},
+  {title:'比较占空比与线电压',prompt:'上面开关脉冲来自当前方案。这里并排算有、无公共分量时，A 桥臂占空比和 A−B 平均电压。',
+    actions:[['看公共分量',{angle:90,offset:0,vd:0,vq:5,bus:12,common:true}],['看母线削顶',{angle:90,offset:0,vd:0,vq:5,bus:6,common:true}]]}
+];
+let parkComparison=null;
+function turnQuarter(){return {angle:(state.angle+90)%360}}
+function setupInsight(){
+  const lesson=insightLessons[state.stage],actions=$('insight-actions');
+  parkComparison=null;
+  $('insight-title').textContent=lesson.title;
+  $('insight-prompt').textContent=lesson.prompt;
+  actions.replaceChildren();
+  $('insight-frames').hidden=state.stage!==2;
+  for(const [name,changes,run] of lesson.actions){
+    const action=document.createElement('button');
+    action.type='button';action.textContent=name;action.className='secondary';
+    action.addEventListener('click',()=>{
+      setPlaying(false);
+      if(state.stage===2)parkComparison=currents(state.angle);
+      Object.assign(state,typeof changes==='function'?changes():changes);
+      if(run){resetPI();setPlaying(true)}
+      buildControls();draw();
+    });
+    actions.append(action);
+  }
+  if(state.stage===3){
+    const action=document.createElement('button');
+    action.type='button';action.className='secondary';action.id='follow-response';
+    action.addEventListener('click',()=>{pi.follow=!pi.follow;draw()});
+    actions.append(action);
+  }
+}
+function drawFrames(i) {
+  const {ctx,w,h}=surface('insight-frames');
+  const half=w/2;
+  const ruler=Math.min(half*.37,(h-40)*.43);
+  const scale=ruler*.91/Math.max(1,Math.hypot(i.a,i.b),Math.hypot(parkComparison?.a||0,parkComparison?.b||0));
+  path(ctx,[[half,14],[half,h-13]],'#30475c');
+  const specs=[
+    {name:'站在定子上',axes:['α','β'],values:[i.a,i.b],old:[parkComparison?.a,parkComparison?.b],inks:[color.x,color.y]},
+    {name:'跟着转子转',axes:['d','q'],values:[i.d,i.q],old:[parkComparison?.d,parkComparison?.q],inks:[color.b,color.c]}
+  ];
+  for(const [idx,frame] of specs.entries()){
+    const x=(idx+.5)*half,y=(h+12)/2;
+    const [a,b]=frame.values,tip=[x+a*scale,y-b*scale];
+    label(ctx,frame.name,x,16,color.text,12,'center');
+    circle(ctx,x,y,ruler,'#2d475f');
+    circle(ctx,x,y,ruler*.5,'#21364b');
+    arrow(ctx,[x-ruler,y],[x+ruler,y],frame.inks[0],1.35);
+    arrow(ctx,[x,y+ruler],[x,y-ruler],frame.inks[1],1.35);
+    label(ctx,frame.axes[0],x+ruler+7,y,frame.inks[0],12,'center');
+    label(ctx,frame.axes[1],x,y-ruler-7,frame.inks[1],12,'center');
+    if(parkComparison){
+      const old=[x+frame.old[0]*scale,y-frame.old[1]*scale];
+      const moves=Math.hypot(tip[0]-old[0],tip[1]-old[1])>1.2;
+      if(moves){
+        path(ctx,[[x,y],old],'#9bacbf',2,[4,4]);
+        circle(ctx,...old,3,'#9bacbf');
+      }
+      label(ctx,moves?'虚线 · 操作前':'与操作前重合',x,h-11,color.muted,11,'center');
+    }
+    path(ctx,[[x,y-b*scale],tip,[x+a*scale,y]],'#b9d7ec',1,[3,3]);
+    arrow(ctx,[x,y],tip,color.a,3);
+    circle(ctx,x,y,2,null,color.text);
+  }
+  $('insight-frames').setAttribute('aria-label',
+    '同一个电流矢量。定子 α '+fmt(i.a)+' 安，β '+fmt(i.b)+' 安。旋转坐标 d '+fmt(i.d)+' 安，q '+fmt(i.q)+' 安。');
+}
+const row = (name,value,unit,max,ink,signed=true)=>({name,value,unit,max,ink,signed});
+const amp = (name,v,ink)=>row(name,v,'A',Math.max(1,Math.hypot(state.direct,state.amp)),ink);
+const volts = (name,v,max,ink)=>row(name,v,'V',max,ink);
+const dutyPct = (name,d,ink)=>row(name,d*100,'%',100,ink,false);
+const phaseAB = (v)=>v.avg[0]-v.avg[1];
+const asAmps = (v)=>fmt(v)+' A';
+const asVolts = (v)=>fmt(v,3)+' V';
+function currentInsight(i,v){
+  const [a,b,c]=i.abc;
+  const length=Math.hypot(i.a,i.b);
+  switch(state.stage){
+    case 0:
+      return {rows:i.abc.map((x,k)=>amp(['A · 推算','B · 采样','C · 采样'][k],x,phaseColors[k])),
+        formula:`Ia = −Ib − Ic\n   = −(${fmt(b)}) − (${fmt(c)}) ≈ ${asAmps(a)}`,
+        conclusion:'星点悬空，三相电流代数和为 0 A。知道任意两相，就能确定剩下一相。'};
+    case 1:
+      return {rows:[amp('α 投影',i.a,color.x),amp('β 投影',i.b,color.y),row('矢量长度',length,'A',Math.max(1,length),color.a,false)],
+        formula:`iα = Ia = ${asAmps(a)}\niβ = (Ib − Ic) / √3 ≈ ${asAmps(i.b)}`,
+        conclusion:'只转电角度时，α、β 的投影在变，绿色合成箭头的长度保持固定。'};
+    case 2:
+      return {rows:[amp('站在定子上 · iα',i.a,color.x),amp('站在定子上 · iβ',i.b,color.y),
+        amp('跟着转子坐标 · Id',i.d,color.b),amp('跟着转子坐标 · Iq',i.q,color.c)],
+        formula:`真实 dq = (${fmt(state.direct)}, ${fmt(state.amp)}) A\n估计 dq = (${fmt(i.d)}, ${fmt(i.q)}) A`,
+        conclusion:state.offset===0?'坐标和矢量转得一样快，dq 读数保持固定。试着单步转过 90°。'
+          : '矢量的长度和真实电流都保持原值。估计坐标偏了 '+fmt(state.offset,0)+'°，读出的 Id、Iq 因此改变。'};
+    case 3: {
+      const max=Math.max(1,Math.abs(state.reference));
+      return {rows:[row('给定 Iq*',state.reference,'A',max,color.b),
+        row('P · 只有比例',piExample.proportional.i,'A',max,color.x),
+        row('PI · 加上积分',piExample.withIntegral.i,'A',max,color.a)],
+        formula:`此刻电压上限 ±${asVolts(voltageLimit())}\n当前控制器输出 ${asVolts(pi.applied)}`,
+        conclusion:voltageLimit()+1e-10<Math.abs(state.reference)*constants.R
+          ? '维持给定电流所需的绕组压降超过电压上限。加入积分也达不到给定。'
+          : '误差变小时，P 项的电压也变小。PI 的积分项可以补足维持电流所需的电压。'};
+    }
+    case 4: {
+      const max=Math.max(2,Math.hypot(state.vd,state.vq));
+      return {rows:[volts('Va',v.abc[0],max,color.a),volts('Vb',v.abc[1],max,color.b),volts('Vc',v.abc[2],max,color.c)],
+        formula:`(Vd, Vq) = (${fmt(state.vd)}, ${fmt(state.vq)}) V\n(Vα, Vβ) = (${fmt(v.a)}, ${fmt(v.b)}) V`,
+        conclusion:'保持 Vd 为零并翻转 Vq，电压箭头会反向，三相电压的符号也会一起翻转。'};
+    }
+    case 5: {
+      const centered=voltages(state.angle,true),plain=voltages(state.angle,false);
+      const off=phaseAB(plain),on=phaseAB(centered),equal=Math.abs(off-on)<1e-9;
+      return {rows:[dutyPct('Da · 有公共分量',centered.duty[0],color.a),dutyPct('Da · 无公共分量',plain.duty[0],color.x)],
+        formula:`Vab = Vbus × (Da − Db)\n有公共分量 ${asVolts(on)}\n无公共分量 ${asVolts(off)}`,
+        conclusion:equal
+          ? (centered.clipped||plain.clipped?'这个角度下两种方案的 Vab 恰好相同。拖动角度看削顶怎样影响其他时刻。'
+            :'公共分量同时移动各桥臂的占空比。Da 与 Db 的差保持不变，因此 Vab 一样。')
+          : '至少一种方案碰到了占空比边界。削顶使 Da 与 Db 的差产生变化，Vab 也会改变。'};
+    }
+  }
+}
+function drawInsight(i,v){
+  const evidence=currentInsight(i,v),box=$('signal-rows');
+  while(box.children.length>evidence.rows.length)box.lastElementChild.remove();
+  while(box.children.length<evidence.rows.length){
+    const line=document.createElement('div');line.className='signal-row';
+    line.innerHTML='<span class="signal-name"></span><span class="signal-value"></span><div class="signal-track" aria-hidden="true"><i class="signal-fill"></i></div>';
+    box.append(line);
+  }
+  for(const [idx,item] of evidence.rows.entries()){
+    const {name,value,unit,max,ink,signed}=item,rowElement=box.children[idx];
+    const [heading,reading,track]=rowElement.children;
+    const base=signed?50:0,normalized=clamp(value/max,signed?-1:0,1),width=normalized*(signed?50:100);
+    heading.textContent=name;
+    reading.textContent=fmt(value,unit==='%'?1:2)+(unit==='%'?'%':' '+unit);
+    rowElement.style.setProperty('--ink',ink);
+    track.style.setProperty('--zero',base+'%');
+    track.style.setProperty('--start',(base+Math.min(width,0))+'%');
+    track.style.setProperty('--size',Math.abs(width)+'%');
+  }
+  $('insight-formula').textContent=evidence.formula;
+  $('insight-conclusion').textContent=evidence.conclusion;
+  if(state.stage===2)drawFrames(i);
+  if(state.stage===3)$('follow-response').textContent=pi.follow?'看起步 30 ms':'看最近 30 ms';
+}
+
 function draw() {
   const n=state.stage,i=currents(state.angle),v=voltages(state.angle);
   const {ctx,w,h}=surface('scene');
@@ -714,7 +914,8 @@ function draw() {
     v.duty.map((d,j)=>['D'+'abc'[j]+' · 占空比',fmt(d*100,1)+'%',phaseColors[j]])
   ];
   readouts(metrics[n]);
-  const waveLabel=n===3?'锁轴响应 · 最近 30 ms · A':n===5?'A–B 相间平均电压 · V':n===4?'三相电压 · V':'一个电周期内的电流 · A';
+  drawInsight(i,v);
+  const waveLabel=n===3?'锁轴响应 · '+(pi.follow?'最近 30 ms':'起步 30 ms')+' · A':n===5?'A–B 相间平均电压 · V':n===4?'三相电压 · V':'一个电周期内的电流 · A';
   $('wave-caption').textContent=n===3?waveLabel:waveLabel+' · 拖动定位';
   $('wave').setAttribute('aria-label',n===3?waveLabel:waveLabel+'，使用方向键调整电角度');
   if(n!==3){
@@ -810,7 +1011,7 @@ for(const button of $('quiz').querySelectorAll('button')){
   });
 }
 resetPI();selectStage(0);
-const resize=new ResizeObserver(draw);resize.observe($('scene'));resize.observe(wave);
+const resize=new ResizeObserver(draw);resize.observe($('scene'));resize.observe($('insight-frames'));resize.observe(wave);
 </script>
 </body>
 </html>
