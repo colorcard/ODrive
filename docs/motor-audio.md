@@ -4,7 +4,7 @@
 
 - `Firmware/Board/v3/board.cpp` 的 `ControlLoop_IRQHandler()` 先取相电流和母线采样，再执行 `ODrive::control_loop_cb()`，最后用 `Motor::pwm_update_cb()` 提交下一拍 PWM。v3 定时器基准为 168 MHz，周期计数为 3500，重复计数为 2，故控制周期为 125 µs，频率为 8 kHz。信号发生器使用固件的 `current_meas_period`。
 - 普通闭环中，`Controller::update()` 提供转矩，`Motor::update()` 换算 Id/Iq 并处理电流矢量限幅和电压前馈，`FieldOrientedController` 消费给定。FOC 内的 Clarke、Park、电流 PI、电压圆限幅、反 Park 和 SVM 路径保持共用。
-- P0 增加 `AxisState.MOTOR_AUDIO = 15`。轴线程负责验证、连接控制端口、使能和清理，控制中断负责静止检查、波形生成和停止判据。仅在该轴处于音频状态时跳过该轴的运动控制器，改用独立的 `{Id, 0}` 与零电压前馈。换相角和角速度仍来自同轴编码器，退出后恢复普通电流与电压给定源。
+- `AxisState.MOTOR_AUDIO = 15` 由轴线程负责验证、连接控制端口、使能和清理，控制中断负责静止检查、波形生成和停止判据。仅在该轴处于音频状态时跳过该轴的运动控制器，改用 SignalInjection 的独立 dq 电流和电压给定。换相角和角速度仍来自同轴编码器，退出后恢复普通电流与电压给定源。
 - `MotorControl/signal_injection.hpp` 提供统一的目标路由、波形相位、幅值包络、限幅和监测。轴端 `motor_audio.cpp` 管理一次会话，复用普通 FOC 和硬件保护。CMake 从 `odrive-interface.yaml` 生成 Fibre 类型、RPC 调用代码、设备端点和自描述接口。会话不写入 NVM。使用 Fibre 自描述接口发现属性，旧版硬编码端点号须按新固件重新生成。
 
 电流注入使用绕组的电阻和电感前馈 `R·I + L·ΔI/Δt`。音频 PI 对误差做一阶滤波，以一半增益修正，保留未经滤波的保护和诊断反馈。PWM 分数计数在音频态跨周期累积，减少毫伏级指令的固定量化误差。普通运动状态继续使用原有电流 PI 和 PWM 取整。
@@ -65,11 +65,11 @@ print(audio.status, audio.is_playing, audio.elapsed_time, audio.stop_reason)
 | `trace_samples` | 复用设备示波器 RAM，保存最近一次会话最多 682 行原始控制环数据。轴空闲后依次读 `odrv0.oscilloscope.get_val(6 * row + column)`。六列依次为注入给定、Id、Iq、限幅后 Vd、Vq、相位。后续会话会覆盖共享缓冲区 |
 
 ```bash
-~/.venvs/odrive/bin/python tools/motor_audio.py --serial-number YOUR_SERIAL --confirm-bench single
-~/.venvs/odrive/bin/python tools/motor_audio.py --serial-number YOUR_SERIAL --confirm-bench sequence
+~/.venvs/odrive/bin/python -P tools/motor_audio.py --serial-number YOUR_SERIAL --confirm-bench single
+~/.venvs/odrive/bin/python -P tools/motor_audio.py --serial-number YOUR_SERIAL --confirm-bench sequence
 ```
 
-示例不会校准或清除设备错误。`sequence` 逐音符播放低八度《欢乐颂》开头四小节。每个音符结束后撤销 PWM，再经过下一次静止检查。音符定时和波形由固件生成，间隙受 Fibre 往返和静止资格检查影响。
+`-P` 让 Python 使用虚拟环境里的 ODrive 包，避免被仓库内同名包遮蔽。示例不会校准或清除设备错误。`sequence` 逐音符播放低八度《欢乐颂》开头四小节。每个音符结束后撤销 PWM，再经过下一次静止检查。音符定时和波形由固件生成，间隙受 Fibre 往返和静止资格检查影响。
 
 ## 本地验证
 
@@ -85,6 +85,12 @@ python3 -B tools/motor_audio.py --help
 ```
 
 主机测试使用实际信号发生器和音频轴适配代码，通过模拟的 8 kHz 中断检查波形、相位、限值、状态互斥、淡出、故障停机和反馈处理。测试中的正弦函数由主机数学库提供，固件链接仓库现有的 `our_arm_sin_f32` 查表实现。整机回归需比较音频分支和基线在台架上的位置、速度与转矩模式，并对照 `task_times.control_loop_checks`、`task_times.dc_calib_wait` 和每轴 `task_times.pwm_update`，检查 deadline 错误。将 `max_update_ticks / 168` 换算为 µs，和每拍 125 µs 的预算一起记录。
+
+### X2212 台架 Id 验证
+
+12 V、2 A 电源限流，固件相电流限值 1 A，使用 `v3.6-56V` 的 `127fb2e4` 编译镜像。以 80 Hz、0.05 A 注入 0.20 s，采集 682 行 8 kHz 原始数据。稳态基波拟合得到 Id 0.0467 A、Iq 0.0017 A。Id 的残余 RMS 为 0.0461 A，原始最大绝对值仍达到 0.263 A。0.01 A 对照的残余 RMS 为 0.0426 A，支持当前台架存在与注入幅值关系较弱的测量或桥臂波动。0.263 A 尖峰相邻两拍读数为 0.065 A 与 0.080 A。按理想 RL 模型估计，尖峰上升需要约 45 mV，邻近 FOC 电压指令仅约 4–5 mV。现有数据无法区分采样链误差和实际开关纹波，需用独立电流探头确认。
+
+《欢乐颂》开头四小节共 15 个音符，频率为 65.406–97.999 Hz，峰值给定 0.05 A。每音符均定时结束，最大音频更新耗时 8.86 µs。播放前后编码器计数均为 1，FET 温度为 27.23 → 27.36 °C。结束后两轴断使能，板卡、轴、电机、编码器、控制器错误均为零。此次验证覆盖电气执行，未采集声压或实际声音。
 
 ## 开源实现对照
 
