@@ -16,6 +16,7 @@ constexpr float min_duration = 0.05f;
 constexpr float max_duration = 3.0f;
 constexpr float fade_time = 0.020f;
 constexpr float max_high_pitch_iq = 0.025f;
+constexpr float max_treble_iq = 0.020f;
 constexpr float current_fraction = 0.25f;
 // Half of the FOC linear voltage-vector allowance (0.8 * Vbus / sqrt(3)).
 constexpr float voltage_fraction = 0.230940108f;
@@ -62,13 +63,24 @@ inline float voltage_frequency_limit(float sample_rate, float resistance, float 
 }
 
 inline float iq_frequency_limit(float sample_rate, float bandwidth, float resistance, float inductance) {
-    if (!(std::isfinite(bandwidth) && bandwidth > 0.0f)) {
+    if (!(std::isfinite(bandwidth) && bandwidth > 0.0f &&
+          std::isfinite(resistance) && resistance > 0.0f &&
+          std::isfinite(inductance) && inductance > 0.0f)) {
         return 0.0f;
     }
     // Bounded, low-current feedforward extends the pitch range without
-    // opening the q-axis current loop or increasing its feedback gain.
-    return std::min(voltage_frequency_limit(sample_rate, resistance, inductance),
-                    2.0f * bandwidth / two_pi);
+    // opening the q-axis current loop or increasing its feedback gain. Keep
+    // at least ten ticks per period and stay below the winding R/L pole.
+    return std::min({sample_rate / 10.0f, resistance / (two_pi * inductance),
+                     4.0f * bandwidth / two_pi});
+}
+
+inline float iq_peak_limit(float frequency, float bandwidth, float sample_rate) {
+    if (frequency > 2.0f * bandwidth / two_pi) {
+        return max_treble_iq;
+    }
+    return frequency > frequency_limit(sample_rate, bandwidth) ? max_high_pitch_iq :
+           maximum_amplitude(Target::iq_current);
 }
 
 struct Request {

@@ -17,7 +17,7 @@
 
 | 参数 | 固件范围 |
 | --- | --- |
-| `frequency` | Id 电流目标为 20 Hz 至 `min(控制频率/16, 0.5 × 电流环带宽/(2π))`，带宽 1300 rad/s 时约 103.45 Hz。直接电压目标为 20 Hz 至 `min(控制频率/16, R/(2πL))`，X2212 台架为 500 Hz。Iq 高音区另受 `2 × 电流环带宽/(2π)` 限制，台架约 413.80 Hz。所有路径都检查电压裕量 |
+| `frequency` | Id 电流目标为 20 Hz 至 `min(控制频率/16, 0.5 × 电流环带宽/(2π))`，带宽 1300 rad/s 时约 103.45 Hz。直接电压目标为 20 Hz 至 `min(控制频率/16, R/(2πL))`，X2212 台架为 500 Hz。带前馈的 Iq 高音区上限为 `min(控制频率/10, R/(2πL), 4 × 电流环带宽/(2π))`，台架为 800 Hz。所有路径都检查电压裕量 |
 | `amplitude` | 请求峰值 0.01–0.20 A，负 Id 采用相同绝对上限。实时峰值同时受有效相电流限值的 25% 和电压裕量约束 |
 | `duration` | 0.05–3.0 s，包含约 20 ms 的起振和衰减 |
 | 可用电压 | 按保守估算 `Ipk × (R + 2πfL)` 与 FOC 圆限幅的 50% 比较，起放时超出则拒绝使能，运行中母线下降时降额 |
@@ -27,7 +27,7 @@
 | 目标参数 | 注入点与峰值范围 | 监测 |
 | --- | --- | --- |
 | 0 `ID_CURRENT` | Id 电流给定，0.01–0.20 A | Iq 异常与 Id 跟踪 |
-| 1 `IQ_CURRENT` | Iq 电流给定，0.01–0.06 A。超过常规电流频率上限时只允许 0.01–0.025 A | Id 异常、Iq 跟踪和原始 Iq 峰值。高音区另有 0.30 A 瞬时电流矢量上限，受有效限流约束。Iq 注入会直接激励转矩 |
+| 1 `IQ_CURRENT` | Iq 电流给定，0.01–0.06 A。超过常规电流频率上限时只允许 0.01–0.025 A。超过 `2 × 电流环带宽/(2π)` 时峰值再降至 0.020 A | Id 异常、Iq 跟踪和原始 Iq 峰值。高音区另有 0.30 A 瞬时电流矢量上限，受有效限流约束。Iq 注入会直接激励转矩 |
 | 2 `VD_VOLTAGE` | Vd 电压，0.001–0.020 V | 注入轴原始峰值和电流矢量 RMS 上限 0.20 A，随有效电流降额 |
 | 3 `VQ_VOLTAGE` | Vq 电压，0.001–0.010 V | 注入轴原始峰值和电流矢量 RMS 上限 0.12 A，随有效电流降额。Vq 注入会产生转矩电流 |
 
@@ -69,11 +69,14 @@ print(audio.status, audio.is_playing, audio.elapsed_time, audio.stop_reason)
 ~/.venvs/odrive/bin/python -P tools/motor_audio.py --serial-number YOUR_SERIAL --confirm-bench single
 ~/.venvs/odrive/bin/python -P tools/motor_audio.py --serial-number YOUR_SERIAL --confirm-bench sequence
 ~/.venvs/odrive/bin/python -P tools/motor_audio.py --serial-number YOUR_SERIAL --confirm-bench bright
+~/.venvs/odrive/bin/python -P tools/motor_audio.py --serial-number YOUR_SERIAL --confirm-bench treble
 ```
 
 `-P` 让 Python 使用虚拟环境里的 ODrive 包，避免被仓库内同名包遮蔽。示例不会校准或清除设备错误。`sequence` 逐音符播放低八度《欢乐颂》开头四小节。每个音符结束后撤销 PWM，再经过下一次静止检查。音符定时和波形由固件生成，间隙受 Fibre 往返和静止资格检查影响。
 
 `bright` 用带绕组电压前馈的 q 轴电流注入，把同一段移高两个八度至约 262–392 Hz，峰值给定 0.020 A，并稍放慢节奏。q 轴电流 PI 仍闭环工作，PWM 载波频率保持原值。
+
+`treble` 使用相同的低电流给定和节奏，把 `bright` 再移高一个八度至约 523–784 Hz。该频段依靠绕组前馈提供音频电压，继续运行电流 PI 和原有保护。
 
 ## 本地验证
 

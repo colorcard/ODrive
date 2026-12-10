@@ -104,8 +104,10 @@ bool MotorAudio::start_injection(uint32_t target, float frequency, float amplitu
         }
         const signal_injection::Request request{frequency, amplitude, duration,
                                                 static_cast<signal_injection::Target>(target)};
-        if (!signal_injection::valid_request(request, frequency_limit(request.target)) ||
-            (high_pitch_iq(request) && request.amplitude > signal_injection::max_high_pitch_iq)) {
+        const bool bad_iq_peak = request.target == signal_injection::Target::iq_current &&
+            request.amplitude > signal_injection::iq_peak_limit(frequency,
+                axis_.motor_.config_.current_control_bandwidth, current_meas_hz);
+        if (!signal_injection::valid_request(request, frequency_limit(request.target)) || bad_iq_peak) {
             request_error_ = ERROR_INVALID_PARAMETER;
             return false;
         }
@@ -219,8 +221,9 @@ bool MotorAudio::run() {
         volts_per_amp_ = resistance_ + signal_injection::two_pi * request_.frequency * inductance_;
         const float requested_voltage = signal_injection::is_voltage(target)
             ? request_.amplitude : request_.amplitude * volts_per_amp_;
-        if (!signal_injection::valid_request(request_, frequency_limit(target)) ||
-            (high_pitch_iq_ && request_.amplitude > signal_injection::max_high_pitch_iq) ||
+        const bool bad_iq_peak = target == signal_injection::Target::iq_current &&
+            request_.amplitude > signal_injection::iq_peak_limit(request_.frequency, bandwidth_, current_meas_hz);
+        if (!signal_injection::valid_request(request_, frequency_limit(target)) || bad_iq_peak ||
             !(std::isfinite(resistance_) && resistance_ > 0.0f &&
               std::isfinite(inductance_) && inductance_ > 0.0f) ||
             requested_voltage > signal_injection::voltage_fraction * vbus_voltage ||

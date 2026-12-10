@@ -70,7 +70,7 @@ def main():
     parser.add_argument("--serial-number", required=True)
     parser.add_argument("--confirm-bench", action="store_true",
                         help="Confirm the fixed, unloaded motor and low-current bench are ready")
-    parser.add_argument("demo", choices=("single", "sequence", "bright"))
+    parser.add_argument("demo", choices=("single", "sequence", "bright", "treble"))
     args = parser.parse_args()
     if not args.confirm_bench:
         parser.error("Remove propellers and other loads, fix the motor, confirm low-current limits, then pass --confirm-bench")
@@ -85,8 +85,8 @@ def main():
 
     # The host supplies the next note only after the preceding session disarms.
     # The firmware generates every sample within a note.
-    q_axis = args.demo == "bright"
-    pitch = 4 if q_axis else 1
+    q_axis = args.demo in ("bright", "treble")
+    pitch = {"sequence": 1, "bright": 4, "treble": 8}[args.demo]
     peak = 0.020 if q_axis else 0.05
     beat_seconds = 0.36 if q_axis else 0.32
     max_hz = axis.motor_audio.maximum_iq_frequency if q_axis else axis.motor_audio.maximum_frequency
