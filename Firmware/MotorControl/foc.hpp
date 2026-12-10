@@ -3,7 +3,7 @@
 
 #include "phase_control_law.hpp"
 #include "component.hpp"
-#include "motor_audio_signal.hpp"
+#include "signal_injection.hpp"
 
 /**
  * @brief 磁场定向控制器（FOC）。
@@ -64,7 +64,7 @@ public:
     float final_v_alpha_ = 0.0f; // [V] 最终施加的 alpha 轴电压
     float final_v_beta_ = 0.0f; // [V] 最终施加的 beta 轴电压
     float power_ = 0.0f; // [W] Vdq 与 Idq 的点积，估算电功率
-    motor_audio::Feedback* motor_audio_feedback_ = nullptr; // Only connected in MotorAudio state.
+    signal_injection::CurrentLoop* motor_audio_loop_ = nullptr; // Only connected in MotorAudio state.
 };
 
 #endif // __FOC_HPP

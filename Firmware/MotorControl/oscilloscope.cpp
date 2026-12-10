@@ -28,3 +28,23 @@ void Oscilloscope::update() {
         }
     }
 }
+
+void Oscilloscope::begin_manual(int axis_number) {
+    if (!trigger_src_ && !data_src_) {
+        manual_axis_ = axis_number;
+        manual_rows_ = 0;
+    }
+}
+
+void Oscilloscope::store_manual(int axis_number, const std::array<float, 6>& row) {
+    if (manual_axis_ == axis_number && manual_rows_ < OSCILLOSCOPE_SIZE / row.size()) {
+        for (size_t col = 0; col < row.size(); ++col) {
+            data_[manual_rows_ * row.size() + col] = row[col];
+        }
+        ++manual_rows_;
+    }
+}
+
+uint32_t Oscilloscope::manual_rows(int axis_number) const {
+    return manual_axis_ == axis_number ? manual_rows_ : 0;
+}

@@ -1,7 +1,7 @@
 #ifndef MOTOR_AUDIO_HPP
 #define MOTOR_AUDIO_HPP
 
-#include "motor_audio_signal.hpp"
+#include "signal_injection.hpp"
 
 class Axis;
 
@@ -10,6 +10,7 @@ public:
     explicit MotorAudio(Axis& axis) : axis_(axis) {}
 
     bool start(float frequency, float amplitude, float duration);
+    bool start_injection(uint32_t target, float frequency, float amplitude, float duration);
     bool stop();
     void cancel_queued();
     bool run();
@@ -21,7 +22,11 @@ public:
     float get_actual_amplitude() const;
     float get_phase() const;
     float get_id_setpoint() const;
+    float get_iq_setpoint() const { return idq_.second; }
+    float get_injection_setpoint() const { return signal_.reference; }
+    Target get_target() const { return static_cast<Target>(request_.target); }
     float get_maximum_frequency() const;
+    uint32_t get_trace_samples() const;
     Status get_status() const { return status_; }
     Error get_error() const { return error_; }
     Error get_request_error() const { return request_error_; }
@@ -38,7 +43,7 @@ public:
     bool current_limited_ = false;
     bool voltage_limited_ = false;
     uint32_t max_update_ticks_ = 0;
-    motor_audio::Feedback telemetry_;
+    signal_injection::Feedback telemetry_;
 
 private:
     bool encoder_ready() const;
@@ -47,12 +52,12 @@ private:
     void fault(Error error);
 
     Axis& axis_;
-    motor_audio::Request request_{};
-    motor_audio::Signal signal_;
-    motor_audio::Monitor monitor_;
-    motor_audio::Feedback feedback_;
+    signal_injection::Request request_{};
+    signal_injection::Signal signal_;
+    signal_injection::Monitor monitor_;
+    signal_injection::CurrentLoop current_loop_;
     float2D idq_{0.0f, 0.0f};
-    float2D zero_voltage_{0.0f, 0.0f};
+    float2D feedforward_voltage_{0.0f, 0.0f};
     volatile bool stop_requested_ = false;
     uint32_t start_count_ = 0;
     uint32_t stationary_ticks_ = 0;

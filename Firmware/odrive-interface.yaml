@@ -588,10 +588,13 @@ interfaces:
       is_playing: {type: readonly bool, c_getter: get_is_playing()}
       elapsed_time: {type: readonly float32, unit: s, c_getter: get_elapsed_time()}
       actual_frequency: {type: readonly float32, unit: Hz, c_getter: get_actual_frequency()}
-      actual_amplitude: {type: readonly float32, unit: A, c_getter: get_actual_amplitude()}
+      actual_amplitude: {type: readonly float32, c_getter: get_actual_amplitude(), doc: Peak envelope in A for current targets or V for voltage targets.}
       maximum_frequency: {type: readonly float32, unit: Hz, c_getter: get_maximum_frequency()}
       phase: {type: readonly float32, unit: rad, c_getter: get_phase()}
+      target: {type: readonly Target, c_getter: get_target()}
+      injection_setpoint: {type: readonly float32, c_getter: get_injection_setpoint(), doc: Instantaneous injection in A or V according to target.}
       Id_setpoint: {type: readonly float32, unit: A, c_getter: get_id_setpoint()}
+      Iq_setpoint: {type: readonly float32, unit: A, c_getter: get_iq_setpoint()}
       Id_measured: {type: readonly float32, unit: A, c_getter: telemetry_.id}
       Iq_measured: {type: readonly float32, unit: A, c_getter: telemetry_.iq}
       Vd: {type: readonly float32, unit: V, c_getter: telemetry_.vd}
@@ -602,6 +605,13 @@ interfaces:
       current_limited: readonly bool
       voltage_limited: readonly bool
       max_update_ticks: readonly uint32
+      trace_samples:
+        type: readonly uint32
+        c_getter: get_trace_samples()
+        doc: >
+          Rows from this axis in the shared oscilloscope buffer. Read after playback.
+          Each row is injection reference, raw Id, raw Iq, limited Vd command, limited Vq command, oscillator phase.
+          The next audio session can overwrite the buffer.
     functions:
       start:
         doc: Queue a finite d-axis injection from idle. Parameters are per-session and never saved.
@@ -609,6 +619,14 @@ interfaces:
           frequency: {type: float32, doc: Frequency in Hz. At least 20 Hz and at most maximum_frequency, with additional voltage margin checks.}
           amplitude: {type: float32, doc: Peak d-axis current in A. Range 0.01 to 0.20 before derating.}
           duration: {type: float32, doc: Total playback time in seconds, including fades. Range 0.05 to 3.0.}
+        out: {accepted: bool}
+      start_injection:
+        doc: Queue a finite signal injection from idle. Target and parameters are committed atomically.
+        in:
+          target: {type: uint32, doc: "0 = ID_CURRENT, 1 = IQ_CURRENT, 2 = VD_VOLTAGE, 3 = VQ_VOLTAGE."}
+          frequency: {type: float32, doc: Frequency in Hz.}
+          amplitude: {type: float32, doc: Peak amplitude in A for current targets or V for voltage targets.}
+          duration: {type: float32, doc: Total playback time in seconds including fades.}
         out: {accepted: bool}
       stop:
         doc: Cancel qualification or request a fade to zero and disarm. Safety faults disarm immediately.
@@ -1578,6 +1596,13 @@ valuetypes:
       STOPPED:
       FAULT:
 
+  ODrive.MotorAudio.Target:
+    values:
+      ID_CURRENT:
+      IQ_CURRENT:
+      VD_VOLTAGE:
+      VQ_VOLTAGE:
+
   ODrive.MotorAudio.Error:
     values:
       NONE:
@@ -1597,6 +1622,7 @@ valuetypes:
       UNEXPECTED_IQ:
       TRACKING:
       SATURATION:
+      UNEXPECTED_ORTHOGONAL_CURRENT:
 
   ODrive.MotorAudio.StopReason:
     values:

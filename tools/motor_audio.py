@@ -12,6 +12,13 @@ class Status(IntEnum):
 
 
 IDLE = 1
+ODE_TO_JOY = (
+    ("E2", 1), ("E2", 1), ("F2", 1), ("G2", 1),
+    ("G2", 1), ("F2", 1), ("E2", 1), ("D2", 1),
+    ("C2", 1), ("C2", 1), ("D2", 1), ("E2", 1),
+    ("E2", 1.5), ("D2", 0.5), ("D2", 2),
+)
+NOTE_HZ = {"C2": 65.406, "D2": 73.416, "E2": 82.407, "F2": 87.307, "G2": 97.999}
 
 
 def play_note(axis, frequency, amplitude, duration):
@@ -20,6 +27,9 @@ def play_note(axis, frequency, amplitude, duration):
         raise RuntimeError("Axis must be idle and disarmed")
     if not 20.0 <= frequency <= audio.maximum_frequency:
         raise ValueError(f"{frequency:g} Hz exceeds the current frequency range")
+    axis.controller.input_pos = axis.encoder.pos_estimate
+    axis.controller.input_vel = 0.0
+    axis.controller.input_torque = 0.0
     watchdog_enabled = axis.config.enable_watchdog
     if watchdog_enabled:
         axis.watchdog_feed()
@@ -71,11 +81,16 @@ def main():
 
     # The host supplies the next note only after the preceding session disarms.
     # The firmware generates every sample within a note.
-    for frequency, amplitude, duration in [(65.0, 0.05, 0.18), (0, 0, 0.12), (82.0, 0.05, 0.18), (98.0, 0.05, 0.22)]:
-        if frequency == 0:
-            time.sleep(duration)
-        else:
-            play_note(axis, frequency, amplitude, duration)
+    max_hz = axis.motor_audio.maximum_frequency
+    if max(NOTE_HZ.values()) > max_hz:
+        raise ValueError(f"The melody requires {max(NOTE_HZ.values()):.1f} Hz, but this axis allows {max_hz:.1f} Hz")
+    start_count = axis.encoder.shadow_count
+    for note, beats in ODE_TO_JOY:
+        # Keep the mechanical rest between notes and account for the 100 ms
+        # static qualification before each one.
+        play_note(axis, NOTE_HZ[note], 0.05, max(0.05, 0.32 * beats - 0.10))
+        if abs(axis.encoder.shadow_count - start_count) > axis.encoder.config.cpr // 200:
+            raise RuntimeError("Encoder position drifted during the sequence")
 
 
 if __name__ == "__main__":

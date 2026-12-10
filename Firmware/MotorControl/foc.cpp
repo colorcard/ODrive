@@ -150,6 +150,22 @@ ODriveIntf::MotorIntf::Error FieldOrientedController::get_alpha_beta_output(
         // 电流误差：d 轴通常维持 id*=0（不产生转矩），q 轴负责转矩。
         float Ierr_d = Id_setpoint - Id;
         float Ierr_q = Iq_setpoint - Iq;
+        if (motor_audio_loop_) {
+            const auto target = motor_audio_loop_->target;
+            if (signal_injection::is_voltage(target)) {
+                if (!motor_audio_loop_->valid_direct_current(Id, Iq)) {
+                    return Motor::ERROR_CURRENT_LIMIT_VIOLATION;
+                }
+                // Keep the orthogonal axis regulated to zero. The active
+                // axis is voltage-driven but still reaches the common limiter.
+                if (signal_injection::is_q_axis(target)) {
+                    Ierr_q = v_current_control_integral_q_ = 0.0f;
+                } else {
+                    Ierr_d = v_current_control_integral_d_ = 0.0f;
+                }
+            }
+            motor_audio_loop_->condition(Ierr_d, Ierr_q, p_gain, i_gain);
+        }
 
         // 电流 PI：Vdq = Vdq_ff + Kp*误差 + 积分项。
         // 这一模式下 V{d,q}_setpoint 是 Motor::update() 算出的电压前馈；
@@ -172,9 +188,9 @@ ODriveIntf::MotorIntf::Error FieldOrientedController::get_alpha_beta_output(
             v_current_control_integral_d_ += Ierr_d * (i_gain * current_meas_period);
             v_current_control_integral_q_ += Ierr_q * (i_gain * current_meas_period);
         }
-        if (motor_audio_feedback_) {
-            *motor_audio_feedback_ = {Id, Iq, mod_d * mod_to_V, mod_q * mod_to_V,
-                                     mod_scalefactor < 1.0f, true};
+        if (motor_audio_loop_) {
+            motor_audio_loop_->feedback = {Id, Iq, mod_d * mod_to_V, mod_q * mod_to_V,
+                                           mod_scalefactor < 1.0f, true};
         }
 
     } else {

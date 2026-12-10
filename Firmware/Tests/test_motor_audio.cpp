@@ -43,7 +43,7 @@ struct Motor : ODriveIntf::MotorIntf {
         bool enable_current_control_src_ = false;
         InputPort<float2D> Idq_setpoint_src_, Vdq_setpoint_src_;
         InputPort<float> phase_src_, phase_vel_src_;
-        motor_audio::Feedback* motor_audio_feedback_ = nullptr;
+        signal_injection::CurrentLoop* motor_audio_loop_ = nullptr;
     } current_control_;
     OutputPort<float2D> Idq_setpoint_{{0.0f,0.0f}}, Vdq_setpoint_{{0.0f,0.0f}};
     Error error_ = ERROR_NONE;
@@ -68,6 +68,11 @@ struct ODrive {
     struct { float dc_bus_undervoltage_trip_level = 9.0f; float dc_bus_overvoltage_trip_level = 15.0f;
              GpioMode gpio_modes[GPIO_COUNT]{}; } config_;
     Error error_ = ERROR_NONE;
+    struct {
+        void begin_manual(int) {}
+        void store_manual(int, const std::array<float, 6>&) {}
+        uint32_t manual_rows(int) const { return 0; }
+    } oscilloscope_;
 };
 static ODrive odrv;
 
@@ -76,6 +81,7 @@ public:
     struct { bool enable_sensorless_mode = false; } config_;
     struct { struct { uint16_t gpio_num = 0; } config_; } mechanical_brake_;
     Error error_ = ERROR_NONE;
+    int axis_num_ = 0;
     AxisState current_state_ = AXIS_STATE_IDLE;
     AxisState requested_state_ = AXIS_STATE_UNDEFINED;
     Encoder encoder_;
@@ -94,7 +100,7 @@ struct Session {
     Axis axis;
     uint32_t ticks = 0;
     uint32_t armed_ticks = 0;
-    using Scenario = std::function<void(Session&, motor_audio::Feedback&)>;
+    using Scenario = std::function<void(Session&, signal_injection::Feedback&)>;
 
     void run(Scenario scenario = {}) {
         axis.current_state_ = Axis::AXIS_STATE_MOTOR_AUDIO;
@@ -105,17 +111,17 @@ struct Session {
             axis.encoder_.phase_vel_ = 0.0f;
             axis.encoder_.vel_estimate_ = 0.0f;
             auto& foc = axis.motor_.current_control_;
-            motor_audio::Feedback feedback;
+            signal_injection::Feedback feedback;
             if (axis.motor_.is_armed_) {
                 ++armed_ticks;
-                REQUIRE(foc.motor_audio_feedback_ != nullptr);
+                REQUIRE(foc.motor_audio_loop_ != nullptr);
                 const auto idq = foc.Idq_setpoint_src_.present().value();
                 REQUIRE(idq.second == 0.0f);
                 feedback.id = idq.first;
                 feedback.valid = true;
             }
             if (scenario) scenario(*this, feedback);
-            if (foc.motor_audio_feedback_) *foc.motor_audio_feedback_ = feedback;
+            if (foc.motor_audio_loop_) foc.motor_audio_loop_->feedback = feedback;
             axis.audio.update();
         };
         axis.audio.run();
@@ -126,17 +132,17 @@ struct Session {
 }
 
 TEST_CASE("motor audio: waveform phase and fade") {
-    motor_audio::Signal signal;
+    signal_injection::Signal signal;
     signal.start({80.0f, 0.1f, 1.0f}, current_meas_period);
     float previous_phase = 0.0f;
     uint32_t wraps = 0;
     while (signal.tick(0.20f, false, our_arm_sin_f32)) {
         REQUIRE(signal.phase >= 0.0f);
-        REQUIRE(signal.phase < motor_audio::two_pi);
+        REQUIRE(signal.phase < signal_injection::two_pi);
         const float interval = signal.phase - previous_phase;
         if (interval < 0.0f) ++wraps;
-        CHECK((interval < 0.0f ? interval + motor_audio::two_pi : interval) ==
-              doctest::Approx(motor_audio::two_pi * 80.0f / current_meas_hz).epsilon(1e-5));
+        CHECK((interval < 0.0f ? interval + signal_injection::two_pi : interval) ==
+              doctest::Approx(signal_injection::two_pi * 80.0f / current_meas_hz).epsilon(1e-5));
         CHECK(signal.reference == doctest::Approx(
             signal.amplitude * std::sin(static_cast<double>(signal.ticks) *
                                         6.283185307179586 * 80.0 / current_meas_hz)).epsilon(2e-3));
@@ -185,7 +191,7 @@ TEST_CASE("motor audio: qualification, automatic finish, manual fade and interru
         Session test;
         test.axis.motor_.effective_current_lim_ = 0.25f;
         REQUIRE(test.axis.audio.start(80.0f, 0.20f, 0.1f));
-        test.run([](Session& s, motor_audio::Feedback&) {
+        test.run([](Session& s, signal_injection::Feedback&) {
             if (s.ticks <= 800) CHECK_FALSE(s.axis.motor_.is_armed_);
             CHECK(std::abs(s.axis.audio.get_id_setpoint()) <= 0.0625f);
         });
@@ -208,7 +214,7 @@ TEST_CASE("motor audio: qualification, automatic finish, manual fade and interru
     SUBCASE("stop while playing ramps down") {
         Session test;
         REQUIRE(test.axis.audio.start(80.0f, 0.1f, 0.5f));
-        test.run([](Session& s, motor_audio::Feedback&) {
+        test.run([](Session& s, signal_injection::Feedback&) {
             if (s.armed_ticks == 200) REQUIRE(s.axis.audio.stop());
         });
         CHECK(test.armed_ticks >= 350);
@@ -219,7 +225,7 @@ TEST_CASE("motor audio: qualification, automatic finish, manual fade and interru
     SUBCASE("request to switch mode disarms and clears queued motion") {
         Session test;
         REQUIRE(test.axis.audio.start(80.0f, 0.1f, 0.5f));
-        test.run([](Session& s, motor_audio::Feedback&) {
+        test.run([](Session& s, signal_injection::Feedback&) {
             if (s.armed_ticks == 4) s.axis.requested_state_ = Axis::AXIS_STATE_CLOSED_LOOP_CONTROL;
         });
         CHECK(test.axis.audio.get_stop_reason() == MotorAudio::STOP_REASON_STATE_CHANGED);
@@ -231,49 +237,90 @@ TEST_CASE("motor audio: qualification, automatic finish, manual fade and interru
 TEST_CASE("motor audio: hardware and tracking faults immediately remove the reference") {
     Session test;
     unsigned trigger = 3;
-    std::function<void(Session&, motor_audio::Feedback&)> inject;
+    std::function<void(Session&, signal_injection::Feedback&)> inject;
     auto expected = MotorAudio::ERROR_NONE;
     SUBCASE("watchdog") {
-        inject = [](Session& s, motor_audio::Feedback&) { s.axis.error_ = Axis::ERROR_WATCHDOG_TIMER_EXPIRED; };
+        inject = [](Session& s, signal_injection::Feedback&) { s.axis.error_ = Axis::ERROR_WATCHDOG_TIMER_EXPIRED; };
         expected = MotorAudio::ERROR_WATCHDOG;
     }
     SUBCASE("motor temperature") {
-        inject = [](Session& s, motor_audio::Feedback&) { s.axis.motor_.error_ = Motor::ERROR_FET_THERMISTOR_OVER_TEMP; };
+        inject = [](Session& s, signal_injection::Feedback&) { s.axis.motor_.error_ = Motor::ERROR_FET_THERMISTOR_OVER_TEMP; };
         expected = MotorAudio::ERROR_AXIS_FAULT;
     }
     SUBCASE("encoder movement") {
-        inject = [](Session& s, motor_audio::Feedback&) { s.axis.encoder_.shadow_count_ = 100; };
+        inject = [](Session& s, signal_injection::Feedback&) { s.axis.encoder_.shadow_count_ = 100; };
         expected = MotorAudio::ERROR_MOVEMENT;
     }
     SUBCASE("Iq outside safe envelope") {
-        inject = [](Session&, motor_audio::Feedback& f) { f.iq = 0.18f; };
+        inject = [](Session&, signal_injection::Feedback& f) { f.iq = 0.18f; };
         expected = MotorAudio::ERROR_UNEXPECTED_IQ;
     }
     SUBCASE("over-current") {
-        inject = [](Session&, motor_audio::Feedback& f) { f.id = 1.05f; };
+        inject = [](Session&, signal_injection::Feedback& f) { f.id = 1.05f; };
         expected = MotorAudio::ERROR_OVER_CURRENT;
     }
     SUBCASE("persistent current tracking fault") {
         trigger = 300;
-        inject = [](Session&, motor_audio::Feedback& f) { f.id += 0.3f; };
+        inject = [](Session&, signal_injection::Feedback& f) { f.id += 0.3f; };
         expected = MotorAudio::ERROR_TRACKING;
     }
     SUBCASE("persistent PWM voltage saturation") {
         trigger = 300;
-        inject = [](Session&, motor_audio::Feedback& f) { f.saturated = true; };
+        inject = [](Session&, signal_injection::Feedback& f) { f.saturated = true; };
         expected = MotorAudio::ERROR_SATURATION;
     }
     SUBCASE("FOC feedback stops being updated") {
-        inject = [](Session&, motor_audio::Feedback& f) { f.valid = false; };
+        inject = [](Session&, signal_injection::Feedback& f) { f.valid = false; };
         expected = MotorAudio::ERROR_CURRENT_FEEDBACK;
     }
     REQUIRE(test.axis.audio.start(80.0f, 0.1f, 0.5f));
-    test.run([&](Session& s, motor_audio::Feedback& f) {
+    test.run([&](Session& s, signal_injection::Feedback& f) {
         if (s.armed_ticks >= trigger) inject(s, f);
     });
     CHECK(test.axis.audio.get_error() == expected);
     CHECK(test.axis.audio.get_stop_reason() == MotorAudio::STOP_REASON_FAULT);
     CHECK(test.axis.audio.get_id_setpoint() == 0.0f);
     CHECK_FALSE(test.axis.motor_.is_armed_);
-    CHECK(test.axis.motor_.current_control_.motor_audio_feedback_ == nullptr);
+    CHECK(test.axis.motor_.current_control_.motor_audio_loop_ == nullptr);
+}
+
+TEST_CASE("signal injection: four routes and target-specific bounds") {
+    using signal_injection::Target;
+    const auto id = signal_injection::route(Target::id_current, 0.05f, 0.006f);
+    const auto iq = signal_injection::route(Target::iq_current, 0.05f, 0.006f);
+    const auto vd = signal_injection::route(Target::vd_voltage, 0.006f, 1.0f);
+    const auto vq = signal_injection::route(Target::vq_voltage, 0.006f, 1.0f);
+    CHECK(id.id == 0.05f); CHECK(id.iq == 0.0f);
+    CHECK(id.vd == 0.006f); CHECK(id.vq == 0.0f);
+    CHECK(iq.id == 0.0f); CHECK(iq.iq == 0.05f);
+    CHECK(iq.vd == 0.0f); CHECK(iq.vq == 0.006f);
+    CHECK(vd.id == 0.0f); CHECK(vd.iq == 0.0f);
+    CHECK(vd.vd == 0.006f); CHECK(vd.vq == 0.0f);
+    CHECK(vq.id == 0.0f); CHECK(vq.iq == 0.0f);
+    CHECK(vq.vd == 0.0f); CHECK(vq.vq == 0.006f);
+
+    Session test;
+    CHECK_FALSE(test.axis.audio.start_injection(4, 80.0f, 0.05f, 0.1f));
+    CHECK_FALSE(test.axis.audio.start_injection(MotorAudio::TARGET_IQ_CURRENT, 80.0f, 0.10f, 0.1f));
+    CHECK_FALSE(test.axis.audio.start_injection(MotorAudio::TARGET_VQ_VOLTAGE, 80.0f, 0.015f, 0.1f));
+    CHECK(test.axis.audio.start_injection(MotorAudio::TARGET_VD_VOLTAGE, 80.0f, 0.005f, 0.1f));
+    test.run([](Session& s, signal_injection::Feedback&) {
+        if (s.armed_ticks > 10) {
+            CHECK(s.axis.audio.get_target() == MotorAudio::TARGET_VD_VOLTAGE);
+            CHECK(s.axis.audio.get_id_setpoint() == 0.0f);
+            CHECK(s.axis.audio.get_iq_setpoint() == 0.0f);
+        }
+    });
+    CHECK(test.axis.audio.get_status() == MotorAudio::STATUS_COMPLETED);
+}
+
+TEST_CASE("signal injection: a bipolar tracking error eventually stops the tone") {
+    signal_injection::Monitor monitor;
+    auto fault = signal_injection::FeedbackFault::none;
+    for (unsigned tick = 0; tick < 160 && fault == signal_injection::FeedbackFault::none; ++tick) {
+        signal_injection::Feedback feedback;
+        feedback.id = tick % 2 == 0 ? 0.10f : -0.07f;
+        fault = monitor.check(signal_injection::Target::id_current, feedback, 0.0f, 0.05f, 1.0f, 40);
+    }
+    CHECK(fault == signal_injection::FeedbackFault::tracking);
 }

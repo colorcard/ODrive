@@ -25,10 +25,8 @@ struct CurrentLoop {
 };
 }
 
-TEST_CASE("FOC: telemetry has no effect on closed-loop output, SVM or PI state") {
+TEST_CASE("FOC: ordinary closed-loop output, SVM and PI behavior remain deterministic") {
     CurrentLoop ordinary, observed;
-    motor_audio::Feedback feedback;
-    observed.foc.motor_audio_feedback_ = &feedback;
     PhaseControlLaw<3>& normal = ordinary.foc;
     PhaseControlLaw<3>& traced = observed.foc;
     float initial_pwm[3];
@@ -60,16 +58,13 @@ TEST_CASE("FOC: telemetry has no effect on closed-loop output, SVM or PI state")
         CHECK(ia == ib);
         CHECK(ordinary.foc.v_current_control_integral_d_ == observed.foc.v_current_control_integral_d_);
         CHECK(ordinary.foc.v_current_control_integral_q_ == observed.foc.v_current_control_integral_q_);
-        CHECK(feedback.valid);
-        CHECK(feedback.saturated == (j >= 150));
         if (j == 0) {
-            CHECK(feedback.id == doctest::Approx(0.2));
-            CHECK(feedback.iq == doctest::Approx(0.0));
-            CHECK(feedback.vd == doctest::Approx(-0.2));
-            CHECK(feedback.vq == doctest::Approx(0.5));
+            CHECK(ordinary.foc.final_v_alpha_ == doctest::Approx(-0.2));
+            CHECK(ordinary.foc.final_v_beta_ == doctest::Approx(0.5));
         }
-        if (feedback.saturated) {
-            CHECK(std::hypot(feedback.vd, feedback.vq) == doctest::Approx(0.8 * 12 / std::sqrt(3.0)));
+        if (j >= 150) {
+            CHECK(std::hypot(ordinary.foc.final_v_alpha_, ordinary.foc.final_v_beta_) ==
+                  doctest::Approx(0.8 * 12 / std::sqrt(3.0)));
         }
     }
 }
@@ -88,4 +83,67 @@ TEST_CASE("FOC: voltage-only control and protection errors remain available") {
     CHECK(loop.foc.final_v_beta_ == doctest::Approx(0.4));
     loop.foc.update(21000);
     CHECK(foc.get_output(21000, pwm, &ibus) == Motor::ERROR_BAD_TIMING);
+}
+
+TEST_CASE("FOC: audio correction keeps the raw measurement available for protection") {
+    CurrentLoop loop;
+    signal_injection::CurrentLoop audio;
+    loop.foc.motor_audio_loop_ = &audio;
+    loop.idq = {0.05f, 0.0f};
+    loop.vdq = {0.006f, 0.0f};
+    loop.foc.update(0);
+
+    PhaseControlLaw<3>& foc = loop.foc;
+    REQUIRE(foc.on_measurement(12.0f, std::array<float,3>{0.20f,-0.10f,-0.10f}, 0) ==
+            Motor::ERROR_NONE);
+    float pwm[3];
+    std::optional<float> ibus;
+    REQUIRE(foc.get_output(0, pwm, &ibus) == Motor::ERROR_NONE);
+    CHECK(audio.feedback.valid);
+    CHECK(audio.feedback.id == doctest::Approx(0.20));
+    CHECK_FALSE(audio.feedback.saturated);
+    CHECK(audio.feedback.vd == doctest::Approx(0.006 + 0.5 * 0.25 * (0.05 - 0.20)));
+}
+
+TEST_CASE("FOC: audio PWM retains fractional compare counts") {
+    signal_injection::CurrentLoop audio;
+    uint32_t total = 0;
+    for (unsigned sample = 0; sample < 200; ++sample) {
+        const auto ticks = audio.quantize(0, 1750.25f, 3500);
+        CHECK((ticks == 1750 || ticks == 1751));
+        total += ticks;
+        CHECK(audio.quantize(1, 0.0f, 3500) == 0);
+        CHECK(audio.quantize(2, 3500.0f, 3500) == 3500);
+    }
+    CHECK(total == 350050);
+}
+
+TEST_CASE("FOC: direct voltage passes the modulation limiter and can trip on raw current") {
+    CurrentLoop loop;
+    signal_injection::CurrentLoop audio;
+    loop.foc.motor_audio_loop_ = &audio;
+    loop.idq = {0.0f, 0.0f};
+    audio.direct_current_limit = 0.12f;
+    SUBCASE("d-axis voltage") {
+        audio.target = signal_injection::Target::vd_voltage;
+        loop.vdq = {20.0f, 0.0f};
+    }
+    SUBCASE("q-axis voltage") {
+        audio.target = signal_injection::Target::vq_voltage;
+        loop.vdq = {0.0f, -20.0f};
+    }
+
+    PhaseControlLaw<3>& foc = loop.foc;
+    loop.foc.update(0);
+    REQUIRE(foc.on_measurement(12.0f, std::array<float,3>{0.04f,-0.02f,-0.02f}, 0) ==
+            Motor::ERROR_NONE);
+    float pwm[3];
+    std::optional<float> ibus;
+    REQUIRE(foc.get_output(0, pwm, &ibus) == Motor::ERROR_NONE);
+    CHECK(audio.feedback.saturated);
+    CHECK(std::hypot(audio.feedback.vd, audio.feedback.vq) ==
+          doctest::Approx(0.8 * 12 / std::sqrt(3.0)));
+    REQUIRE(foc.on_measurement(12.0f, std::array<float,3>{0.16f,-0.08f,-0.08f}, 0) ==
+            Motor::ERROR_NONE);
+    CHECK(foc.get_output(0, pwm, &ibus) == Motor::ERROR_CURRENT_LIMIT_VIOLATION);
 }

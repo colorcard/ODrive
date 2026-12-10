@@ -1,11 +1,13 @@
-# Motor Audio Mode P0
+# Motor Audio 与 SignalInjection
 
 ## 现有控制链与接入点
 
 - `Firmware/Board/v3/board.cpp` 的 `ControlLoop_IRQHandler()` 先取相电流和母线采样，再执行 `ODrive::control_loop_cb()`，最后用 `Motor::pwm_update_cb()` 提交下一拍 PWM。v3 定时器基准为 168 MHz，周期计数为 3500，重复计数为 2，故控制周期为 125 µs，频率为 8 kHz。信号发生器使用固件的 `current_meas_period`。
 - 普通闭环中，`Controller::update()` 提供转矩，`Motor::update()` 换算 Id/Iq 并处理电流矢量限幅和电压前馈，`FieldOrientedController` 消费给定。FOC 内的 Clarke、Park、电流 PI、电压圆限幅、反 Park 和 SVM 路径保持共用。
 - P0 增加 `AxisState.MOTOR_AUDIO = 15`。轴线程负责验证、连接控制端口、使能和清理，控制中断负责静止检查、波形生成和停止判据。仅在该轴处于音频状态时跳过该轴的运动控制器，改用独立的 `{Id, 0}` 与零电压前馈。换相角和角速度仍来自同轴编码器，退出后恢复普通电流与电压给定源。
-- `MotorControl/motor_audio_signal.hpp` 实现相位、包络、幅值上限和电流监测，`motor_audio.cpp` 接入轴状态机和保护。CMake 从 `odrive-interface.yaml` 生成 Fibre 类型、RPC 调用代码、设备端点和自描述接口。本功能没有增加 NVM 字段。使用 Fibre 自描述接口发现属性，旧版硬编码端点号须按新固件重新生成。
+- `MotorControl/signal_injection.hpp` 提供统一的目标路由、波形相位、幅值包络、限幅和监测。轴端 `motor_audio.cpp` 管理一次会话，复用普通 FOC 和硬件保护。CMake 从 `odrive-interface.yaml` 生成 Fibre 类型、RPC 调用代码、设备端点和自描述接口。会话不写入 NVM。使用 Fibre 自描述接口发现属性，旧版硬编码端点号须按新固件重新生成。
+
+电流注入使用绕组的电阻和电感前馈 `R·I + L·ΔI/Δt`。音频 PI 对误差做一阶滤波，以一半增益修正，保留未经滤波的保护和诊断反馈。PWM 分数计数在音频态跨周期累积，减少毫伏级指令的固定量化误差。普通运动状态继续使用原有电流 PI 和 PWM 取整。
 
 ## 使用条件
 
@@ -19,6 +21,17 @@
 | `amplitude` | 请求峰值 0.01–0.20 A，负 Id 采用相同绝对上限。实时峰值同时受有效相电流限值的 25% 和电压裕量约束 |
 | `duration` | 0.05–3.0 s，包含约 20 ms 的起振和衰减 |
 | 可用电压 | 按保守估算 `Ipk × (R + 2πfL)` 与 FOC 圆限幅的 50% 比较，起放时超出则拒绝使能，运行中母线下降时降额 |
+
+### 四个目标
+
+| 目标参数 | 注入点与峰值范围 | 监测 |
+| --- | --- | --- |
+| 0 `ID_CURRENT` | Id 电流给定，0.01–0.20 A | Iq 异常与 Id 跟踪 |
+| 1 `IQ_CURRENT` | Iq 电流给定，0.01–0.06 A | Id 异常与 Iq 跟踪。Iq 注入会直接激励转矩 |
+| 2 `VD_VOLTAGE` | Vd 电压，0.001–0.020 V | 每拍使用原始 Id/Iq 独立检查电流矢量，上限 0.20 A 并随有效电流降额 |
+| 3 `VQ_VOLTAGE` | Vq 电压，0.001–0.010 V | 同样的独立电流矢量保护，上限 0.12 A 并随有效电流降额。Vq 注入会产生转矩电流 |
+
+直接电压模式令注入轴的 PI 环退出调节，正交轴仍闭环保持零电流。注入电压和正交轴 PI 输出合成后，共同通过现有 FOC 电压圆限幅，再执行反 Park 和 SVM。独立的原始电流检查在提交本拍 PWM 前执行。电流目标中，约 8 ms 的平方误差监测也能识别交变越限。四个目标共用对静止、速度、位移、编码器、温度和看门狗的检查。
 
 如果有效相电流或电压只允许不足 0.01 A 的峰值，音频模式退出。过温、驱动故障、母线和硬件电流保护仍由原有代码处理。音频同时检查未经遥测低通的电流，监测异常 Iq、电流跟踪、PWM 电压饱和和反馈丢失。严重情况当拍停止。连续约 5 ms 的跟踪异常或饱和会触发退出。看门狗沿用轴设置，启用时超时照常关断。音频模式本身只在开始资格检查时初始化一次看门狗计数。
 
@@ -37,23 +50,26 @@ print(audio.status, audio.is_playing, audio.elapsed_time, audio.stop_reason)
 # 提前退出可调用 audio.stop()，之后轮询直到轴回到 IDLE
 ```
 
+`audio.start_injection(0, 80.0, 0.05, 0.20)` 与上述调用等价。参数顺序为目标、频率（Hz）、峰值（按目标为 A 或 V）和持续时间（s）。`target` 和 `injection_setpoint` 用于读回当前目标和信号值。
+
 | 字段 | 含义 |
 | --- | --- |
 | `status` | 0 空闲，1 已排队，2 检查静止，3 待使能，4 播放，5 淡出，6 完成，7 停止，8 故障 |
 | `request_error`、`error` | 请求拒绝原因与已接受会话的终止故障分别记录。枚举见 YAML |
 | `stop_reason` | 0 无，1 定时结束，2 用户停止，3 外部轴状态切换，4 故障 |
-| `maximum_frequency`、`actual_frequency`、`actual_amplitude`、`phase` | 频率时序上限、播放频率、当前包络峰值及相位，单位 Hz、Hz、A、rad |
-| `Id_setpoint`、`Id_measured`、`Iq_measured`、`Vd`、`Vq` | 当前注入给定和最近的 FOC 反馈，电流 A，限幅后 dq 电压 V。会话终止后保留最后一拍反馈供诊断 |
+| `maximum_frequency`、`actual_frequency`、`actual_amplitude`、`phase` | 频率时序上限、播放频率、当前包络峰值及相位，单位 Hz、Hz、A 或 V、rad |
+| `Id_setpoint`、`Iq_setpoint`、`Id_measured`、`Iq_measured`、`Vd`、`Vq` | 电流给定、原始反馈和限幅后的 dq 电压指令，会话结束后保留最后一拍反馈供诊断 |
 | `feedback_valid`、`shaft_velocity` | 会话是否捕获过 FOC 样本和最近轴速度，单位圈/秒 |
 | `current_limited`、`voltage_limited`、`voltage_saturated` | 电流预算降额、电压预算降额、实际 FOC 调制圆限幅 |
 | `max_update_ticks` | 会话内音频更新耗时的最大 168 MHz 定时器计数，包括音频保护与发生器，另用原有 TaskTimer 观察整个控制回调和 PWM 回调 |
+| `trace_samples` | 复用设备示波器 RAM，保存最近一次会话最多 682 行原始控制环数据。轴空闲后依次读 `odrv0.oscilloscope.get_val(6 * row + column)`。六列依次为注入给定、Id、Iq、限幅后 Vd、Vq、相位。后续会话会覆盖共享缓冲区 |
 
 ```bash
 ~/.venvs/odrive/bin/python tools/motor_audio.py --serial-number YOUR_SERIAL --confirm-bench single
 ~/.venvs/odrive/bin/python tools/motor_audio.py --serial-number YOUR_SERIAL --confirm-bench sequence
 ```
 
-示例不会校准或清除设备错误。序列在主机端逐音符发起 P0，休止时退出到空闲。音符定时与波形由固件生成，音符间隙受 Fibre 往返和静止资格检查影响。
+示例不会校准或清除设备错误。`sequence` 逐音符播放低八度《欢乐颂》开头四小节。每个音符结束后撤销 PWM，再经过下一次静止检查。音符定时和波形由固件生成，间隙受 Fibre 往返和静止资格检查影响。
 
 ## 本地验证
 
@@ -70,4 +86,20 @@ python3 -B tools/motor_audio.py --help
 
 主机测试使用实际信号发生器和音频轴适配代码，通过模拟的 8 kHz 中断检查波形、相位、限值、状态互斥、淡出、故障停机和反馈处理。测试中的正弦函数由主机数学库提供，固件链接仓库现有的 `our_arm_sin_f32` 查表实现。整机回归需比较音频分支和基线在台架上的位置、速度与转矩模式，并对照 `task_times.control_loop_checks`、`task_times.dc_calib_wait` 和每轴 `task_times.pwm_update`，检查 deadline 错误。将 `max_update_ticks / 168` 换算为 µs，和每拍 125 µs 的预算一起记录。
 
-硬件上的声音、残余转矩、可用频带、热响应与最坏控制耗时尚未验证。未接电机温度传感器时，板载温度反馈无法测到绕组温度。后续 P1 可保留同一个轴状态和限制器，把信号发生器扩展为固定容量音符队列。P2 可在 Fibre 侧实现有界批量写入和环形缓冲区，由实时侧消费并做重采样、欠载停机和幅值归一化。
+## 开源实现对照
+
+VESC 的 `init_audio_state` 复位通道与相位，默认使用短正弦表并关闭音频。`mcpwm_foc_beep` 是另一条路径，它先停 PWM、临时替换 HFI 和采样配置，用阻塞延时控制蜂鸣时长，最后恢复配置。`mcpwm_foc_play_tone` 设置通道频率和电压，必要时以零 Id/Iq 启动电流控制。`mcpwm_foc_stop_audio` 关闭混音，可选复位状态。`mcpwm_foc_set_audio_sample_table` 替换表和长度并重置该通道相位。`mcpwm_foc_play_audio_samples` 提交有空位的 int8 双缓冲槽。 [VESC 启动和音频接口](https://github.com/vedderb/bldc/blob/4f42b961f5394781e1c2f188c684c4102e1a27b9/motor/mcpwm_foc.c#L2107)
+
+`control_current` 的 `MC_AUDIO_TABLE` 按 `表长 × 频率 × dt` 累加相位并混合启用的通道。`MC_AUDIO_SAMPLED` 按 `输入采样率 × dt` 推进读位置，按当前槽消费 int8 数据，耗尽后切换缓冲。两路最终都在反 Park 之后沿 q 轴投影加电压，再做调制矢量限幅。音频状态、缓冲与最终限幅的位置值得借鉴。ODrive 保持轴状态互斥，在 dq 电压合成后统一限幅，而且电压目标另有逐拍原始电流保护。 [VESC FOC 中的两条播放路径](https://github.com/vedderb/bldc/blob/4f42b961f5394781e1c2f188c684c4102e1a27b9/motor/mcpwm_foc.c#L4735)
+
+- **tone-player** 用 Arduino 非阻塞循环调度音符和 RTTTL。BLDC 端在开环下直接调用相电压接口，方波切换电压，正弦路径摆动电角度。它适合作曲和节奏层参考。 [tone-player](https://github.com/owennewo/tone-player/tree/1fb0d1e14746e05f99cfe7101220f9c8750b2707)
+- **SimpleFOC 社区项目** 用 PC 单声道重采样、USB/CAN 环形缓冲和 50 kHz FOC 的 Iq 注入。作者使用直流偏置让电机慢转，并用安装面传声。报告的响度属于其电机与安装条件，和本台架的静止、低电流约束不能直接换算。 [SimpleFOC 帖文](https://community.simplefoc.com/t/music-on-a-bldc-motor/8242)
+- **AM32** 的启动音调度换相状态、PWM 预分频、重装值和占空比，通过阻塞延时发声，再把桥臂和定时器恢复。可借鉴音符、休止和清理的职责分离。ODrive 控制周期保持 8 kHz。 [AM32 sounds.c](https://github.com/am32-firmware/AM32/blob/e4c5c23c25695554fc917db217d77ac633ad6d60/Src/sounds.c)
+
+VESC 所读文件标注 GPL-3.0-or-later，AM32 标注 GPL-3.0，tone-player 为 MIT。社区帖作为实验报告引用。本仓库为 MIT，以上项目用于分析和设计对照，代码独立实现。
+
+## 后续对照实验
+
+第一阶段在台架验证 Id 注入，Iq、Vd、Vq 先在主机测试中验证路由、幅值和故障。下一阶段以固定安装、麦克风距离和相同频点，每种目标从低幅值开始。用实际基波电流相当的条件比较声压和频率响应，记录原始 dq 电流、跟踪误差、编码器位移或外置转矩传感器读数，以及板载 FET 与电机绕组温度。没有外置转矩计时，Iq 和轴位移仅是扰动指标。未接电机温度传感器时，板载反馈无法测到绕组温度。
+
+后续可在同一个轴状态中加入固定容量音符队列。PCM 路径在通信侧实现有界批量写入和环形缓冲，实时侧按采样相位消费，诊断欠载、重采样和幅值归一化。所有信号仍经统一目标路由及保护。

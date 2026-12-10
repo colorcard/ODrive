@@ -756,6 +756,12 @@ void Motor::pwm_update_cb(uint32_t output_timestamp) {
             (uint16_t)(pwm_timings[1] * (float)TIM_1_8_PERIOD_CLOCKS),
             (uint16_t)(pwm_timings[2] * (float)TIM_1_8_PERIOD_CLOCKS)
         };
+        if (control_law_ == &current_control_ && current_control_.motor_audio_loop_) {
+            for (size_t phase = 0; phase < 3; ++phase) {
+                next_timings[phase] = current_control_.motor_audio_loop_->quantize(
+                    phase, pwm_timings[phase] * (float)TIM_1_8_PERIOD_CLOCKS, TIM_1_8_PERIOD_CLOCKS);
+            }
+        }
         apply_pwm_timings(next_timings, false);
     } else if (is_armed_) {
         if (!(timer_->Instance->BDTR & TIM_BDTR_MOE) && (control_law_status == ERROR_CONTROLLER_INITIALIZING)) {

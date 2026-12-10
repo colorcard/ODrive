@@ -1,6 +1,11 @@
 #include "odrive_main.h"
 #include "motor_audio.hpp"
 
+static_assert(static_cast<int>(signal_injection::Target::id_current) == MotorAudio::TARGET_ID_CURRENT &&
+              static_cast<int>(signal_injection::Target::iq_current) == MotorAudio::TARGET_IQ_CURRENT &&
+              static_cast<int>(signal_injection::Target::vd_voltage) == MotorAudio::TARGET_VD_VOLTAGE &&
+              static_cast<int>(signal_injection::Target::vq_voltage) == MotorAudio::TARGET_VQ_VOLTAGE);
+
 bool MotorAudio::encoder_ready() const {
     const auto& encoder = axis_.encoder_;
     return !axis_.config_.enable_sensorless_mode && encoder.is_ready_ &&
@@ -13,6 +18,9 @@ bool MotorAudio::encoder_ready() const {
 MotorAudio::Error MotorAudio::check_axis() const {
     if (axis_.error_ & Axis::ERROR_WATCHDOG_TIMER_EXPIRED) {
         return ERROR_WATCHDOG;
+    }
+    if (axis_.motor_.error_ & Motor::ERROR_CURRENT_LIMIT_VIOLATION) {
+        return ERROR_OVER_CURRENT;
     }
     if (odrv.error_ != ODrive::ERROR_NONE || axis_.error_ != Axis::ERROR_NONE ||
         axis_.motor_.error_ != Motor::ERROR_NONE ||
@@ -48,11 +56,15 @@ MotorAudio::Error MotorAudio::check_axis() const {
 }
 
 float MotorAudio::get_maximum_frequency() const {
-    return motor_audio::frequency_limit(current_meas_hz,
+    return signal_injection::frequency_limit(current_meas_hz,
                                         axis_.motor_.config_.current_control_bandwidth);
 }
 
 bool MotorAudio::start(float frequency, float amplitude, float duration) {
+    return start_injection(TARGET_ID_CURRENT, frequency, amplitude, duration);
+}
+
+bool MotorAudio::start_injection(uint32_t target, float frequency, float amplitude, float duration) {
     CRITICAL_SECTION() {
         if (axis_.current_state_ != Axis::AXIS_STATE_IDLE ||
             axis_.requested_state_ != Axis::AXIS_STATE_UNDEFINED ||
@@ -61,8 +73,13 @@ bool MotorAudio::start(float frequency, float amplitude, float duration) {
             return false;
         }
 
-        const motor_audio::Request request{frequency, amplitude, duration};
-        if (!motor_audio::valid_request(request, get_maximum_frequency())) {
+        if (target > TARGET_VQ_VOLTAGE) {
+            request_error_ = ERROR_INVALID_PARAMETER;
+            return false;
+        }
+        const signal_injection::Request request{frequency, amplitude, duration,
+                                                static_cast<signal_injection::Target>(target)};
+        if (!signal_injection::valid_request(request, get_maximum_frequency())) {
             request_error_ = ERROR_INVALID_PARAMETER;
             return false;
         }
@@ -129,11 +146,13 @@ float MotorAudio::get_actual_frequency() const {
 
 float MotorAudio::get_actual_amplitude() const { return signal_.amplitude; }
 float MotorAudio::get_phase() const { return signal_.phase; }
-float MotorAudio::get_id_setpoint() const { return signal_.reference; }
+float MotorAudio::get_id_setpoint() const { return idq_.first; }
+uint32_t MotorAudio::get_trace_samples() const { return odrv.oscilloscope_.manual_rows(axis_.axis_num_); }
 
 void MotorAudio::finish(Status status, StopReason reason, Error error) {
     signal_.clear_output();
     idq_ = {0.0f, 0.0f};
+    feedforward_voltage_ = {0.0f, 0.0f};
     stop_reason_ = reason;
     error_ = error;
     status_ = status;
@@ -169,29 +188,35 @@ bool MotorAudio::run() {
         inductance_ = motor.config_.phase_inductance;
         bandwidth_ = motor.config_.current_control_bandwidth;
         pole_pairs_ = motor.config_.pole_pairs;
-        volts_per_amp_ = resistance_ + motor_audio::two_pi * request_.frequency * inductance_;
-        if (!motor_audio::valid_request(request_, get_maximum_frequency()) ||
+        const auto target = request_.target;
+        volts_per_amp_ = resistance_ + signal_injection::two_pi * request_.frequency * inductance_;
+        const float requested_voltage = signal_injection::is_voltage(target)
+            ? request_.amplitude : request_.amplitude * volts_per_amp_;
+        if (!signal_injection::valid_request(request_, get_maximum_frequency()) ||
             !(std::isfinite(resistance_) && resistance_ > 0.0f &&
               std::isfinite(inductance_) && inductance_ > 0.0f) ||
-            request_.amplitude * volts_per_amp_ > motor_audio::voltage_fraction * vbus_voltage ||
-            motor_audio::amplitude_limit(motor.effective_current_lim_, vbus_voltage,
-                                         volts_per_amp_) < motor_audio::min_amplitude) {
+            requested_voltage > signal_injection::voltage_fraction * vbus_voltage ||
+            signal_injection::amplitude_limit(target, motor.effective_current_lim_, vbus_voltage,
+                    resistance_, volts_per_amp_) < signal_injection::minimum_amplitude(target)) {
             finish(STATUS_FAULT, STOP_REASON_FAULT, ERROR_LIMIT);
             return false;
         }
         start_count_ = static_cast<uint32_t>(encoder.shadow_count_);
         movement_limit_ = static_cast<uint32_t>(cpr_ / 200); // 0.005 mechanical turns
-        feedback_ = telemetry_ = {};
+        telemetry_ = {};
+        current_loop_ = {};
+        current_loop_.target = target;
         monitor_ = {};
         signal_.start(request_, current_meas_period);
         idq_ = {0.0f, 0.0f};
+        feedforward_voltage_ = {0.0f, 0.0f};
         stationary_ticks_ = lost_feedback_ticks_ = 0;
         current_limited_ = voltage_limited_ = false;
         shaft_velocity_ = 0.0f;
 
         foc.enable_current_control_src_ = true;
         foc.Idq_setpoint_src_.connect_to(&idq_);
-        foc.Vdq_setpoint_src_.connect_to(&zero_voltage_);
+        foc.Vdq_setpoint_src_.connect_to(&feedforward_voltage_);
         foc.phase_src_.connect_to(&axis_.encoder_.phase_);
         foc.phase_vel_src_.connect_to(&axis_.encoder_.phase_vel_);
         axis_.watchdog_feed();
@@ -210,7 +235,8 @@ bool MotorAudio::run() {
                     } else {
                         motor.arm(&foc);
                         if (motor.is_armed_) {
-                            foc.motor_audio_feedback_ = &feedback_;
+                            odrv.oscilloscope_.begin_manual(axis_.axis_num_);
+                            foc.motor_audio_loop_ = &current_loop_;
                             status_ = STATUS_PLAYING;
                         } else {
                             fault(ERROR_AXIS_FAULT);
@@ -224,7 +250,7 @@ bool MotorAudio::run() {
 
     motor.disarm();
     CRITICAL_SECTION() {
-        foc.motor_audio_feedback_ = nullptr;
+        foc.motor_audio_loop_ = nullptr;
         foc.Idq_setpoint_src_.connect_to(&motor.Idq_setpoint_);
         foc.Vdq_setpoint_src_.connect_to(&motor.Vdq_setpoint_);
         // Audio exit always returns through IDLE. A request that interrupts the
@@ -276,19 +302,30 @@ void MotorAudio::update() {
     }
     shaft_velocity_ = *speed;
     if (std::abs(*speed) > (qualifying ? 0.04f : 0.10f) ||
-        motor_audio::moved(start_count_, static_cast<uint32_t>(encoder.shadow_count_), movement_limit_)) {
+        signal_injection::moved(start_count_, static_cast<uint32_t>(encoder.shadow_count_), movement_limit_)) {
         fault(ERROR_MOVEMENT);
         return;
     }
 
     const float current_limit = axis_.motor_.effective_current_lim_;
-    const float cap = motor_audio::amplitude_limit(current_limit, vbus_voltage, volts_per_amp_);
-    if (cap < motor_audio::min_amplitude) {
+    const auto target = request_.target;
+    const bool direct_voltage = signal_injection::is_voltage(target);
+    const float cap = signal_injection::amplitude_limit(target, current_limit, vbus_voltage,
+                                                       resistance_, volts_per_amp_);
+    if (cap < signal_injection::minimum_amplitude(target)) {
         fault(ERROR_LIMIT);
         return;
     }
-    current_limited_ = request_.amplitude > motor_audio::current_fraction * current_limit;
-    voltage_limited_ = request_.amplitude * volts_per_amp_ > vbus_voltage * motor_audio::voltage_fraction;
+    const float requested_current = direct_voltage ? request_.amplitude / resistance_ : request_.amplitude;
+    const float requested_voltage = direct_voltage ? request_.amplitude : request_.amplitude * volts_per_amp_;
+    current_limited_ = requested_current > signal_injection::current_fraction * current_limit;
+    voltage_limited_ = requested_voltage > vbus_voltage * signal_injection::voltage_fraction;
+    if (direct_voltage) {
+        // The FOC applies this independent vector limit on its own raw sample
+        // before returning any duty. This also follows thermal derating.
+        current_loop_.direct_current_limit = std::min(signal_injection::current_fraction * current_limit,
+            signal_injection::is_q_axis(target) ? 0.12f : 0.20f);
+    }
     if (qualifying) {
         if (++stationary_ticks_ >= static_cast<uint32_t>(current_meas_hz / 10)) {
             status_ = STATUS_READY;
@@ -300,17 +337,22 @@ void MotorAudio::update() {
         fault(ERROR_AXIS_FAULT);
         return;
     }
-    if (feedback_.valid) {
-        telemetry_ = feedback_;
-        feedback_.valid = false;
+    auto& feedback = current_loop_.feedback;
+    const float previous_reference = signal_.reference;
+    if (feedback.valid) {
+        telemetry_ = feedback;
+        feedback.valid = false;
+        odrv.oscilloscope_.store_manual(axis_.axis_num_, {previous_reference, telemetry_.id,
+            telemetry_.iq, telemetry_.vd, telemetry_.vq, signal_.phase});
         lost_feedback_ticks_ = 0;
-        switch (monitor_.check(telemetry_, signal_.reference, std::min(request_.amplitude, cap),
+        switch (monitor_.check(target, telemetry_, signal_.reference, std::min(request_.amplitude, cap),
                               current_limit, static_cast<uint32_t>(current_meas_hz / 200))) {
-            case motor_audio::FeedbackFault::over_current: fault(ERROR_OVER_CURRENT); return;
-            case motor_audio::FeedbackFault::unexpected_iq: fault(ERROR_UNEXPECTED_IQ); return;
-            case motor_audio::FeedbackFault::tracking: fault(ERROR_TRACKING); return;
-            case motor_audio::FeedbackFault::saturation: fault(ERROR_SATURATION); return;
-            case motor_audio::FeedbackFault::none: break;
+            case signal_injection::FeedbackFault::over_current: fault(ERROR_OVER_CURRENT); return;
+            case signal_injection::FeedbackFault::unexpected_iq: fault(ERROR_UNEXPECTED_IQ); return;
+            case signal_injection::FeedbackFault::unexpected_id: fault(ERROR_UNEXPECTED_ORTHOGONAL_CURRENT); return;
+            case signal_injection::FeedbackFault::tracking: fault(ERROR_TRACKING); return;
+            case signal_injection::FeedbackFault::saturation: fault(ERROR_SATURATION); return;
+            case signal_injection::FeedbackFault::none: break;
         }
     } else if (++lost_feedback_ticks_ > 8) {
         fault(ERROR_CURRENT_FEEDBACK);
@@ -326,5 +368,11 @@ void MotorAudio::update() {
                stopping ? STOP_REASON_REQUESTED : STOP_REASON_DURATION);
         return;
     }
-    idq_ = {signal_.reference, 0.0f};
+    // At standstill the d-axis plant is R + Ls. Feed forward the reference
+    // voltage so that the low-gain correction does not have to build the tone.
+    const float feedforward = direct_voltage ? 0.0f : resistance_ * signal_.reference +
+        (inductance_ / current_meas_period) * (signal_.reference - previous_reference);
+    const auto cmd = signal_injection::route(target, signal_.reference, feedforward);
+    idq_ = {cmd.id, cmd.iq};
+    feedforward_voltage_ = {cmd.vd, cmd.vq};
 }
