@@ -47,6 +47,15 @@ h3{font-size:1.05rem}
 .plot{border:1px solid #223348;border-radius:13px;overflow:hidden;background:var(--well)}
 canvas{display:block;width:100%}
 #scene{height:clamp(274px,32vw,362px);touch-action:auto}
+#scene[data-view="3d"]{height:clamp(320px,37vw,425px);touch-action:none;cursor:grab}
+#scene[data-view="3d"]:active{cursor:grabbing}
+.view-tools{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;padding:8px 10px;border-bottom:1px solid #223348}
+.view-tools>div{display:flex;flex-wrap:wrap;gap:5px}
+.view-tools button{min-height:34px;padding:4px 9px;white-space:nowrap}
+.view-tools button[aria-pressed="true"]{border-color:#4abaab;color:var(--teal);background:#102e34}
+.view-tools label{display:flex;align-items:center;gap:6px;color:var(--muted);font-size:.8rem}
+.view-tools input{width:74px;accent-color:var(--teal)}
+.view-tools [hidden],.plot-bar[hidden]{display:none}
 #wave{height:157px;touch-action:pan-y}
 #wave[data-scrub=true]{cursor:crosshair}
 .plot-bar{padding:8px 12px;border-top:1px solid #223348;display:flex;align-items:center;gap:8px 18px;justify-content:space-between;flex-wrap:wrap;color:var(--muted);font-size:.8rem}
@@ -113,7 +122,20 @@ footer{padding:13px 0 26px;border-top:1px solid var(--line);color:var(--muted);f
 <section class="workbench" id="workbench" role="tabpanel">
   <div class="card visual">
     <div class="section-head"><div><p class="stage-group" id="stage-group"></p><h2 id="stage-title"></h2></div><div class="actions"><button id="play" class="primary" type="button"></button><button id="step" class="secondary" type="button">单步</button><button id="reset" class="secondary" type="button">复位</button></div></div>
-    <div class="plot scene-plot"><canvas id="scene" role="img"></canvas><div class="plot-bar"><span id="scene-caption"></span><div class="legend" id="scene-legend"></div></div></div>
+    <div class="plot scene-plot">
+      <div class="view-tools" aria-label="电机视图">
+        <div><button type="button" class="secondary" id="view-3d">3D 电机</button><button type="button" class="secondary" id="view-2d">2D 示意</button></div>
+        <div id="camera-controls"><button type="button" class="secondary" id="explode">分解结构</button><button type="button" class="secondary" id="camera-reset">复位视角</button>
+          <label for="zoom">缩放<input type="range" id="zoom" min=".68" max="1.34" step=".02" value="1"></label>
+        </div>
+      </div>
+      <canvas id="scene" role="img" aria-describedby="camera-help"></canvas>
+      <div class="plot-bar"><span id="scene-caption"></span><div class="legend" id="scene-legend"></div></div>
+      <div class="plot-bar" id="camera-help">
+        <span>拖动或按方向键旋转视角</span>
+        <div class="legend"><span class="key" style="--key:#ff9bb4">磁钢 N 极</span><span class="key" style="--key:#90c1fb">磁钢 S 极</span></div>
+      </div>
+    </div>
     <div id="readouts" class="readouts"></div>
     <div class="plot wave-plot"><canvas id="wave" tabindex="0"></canvas><div class="plot-bar"><span id="wave-caption"></span><div class="legend" id="wave-legend"></div></div></div>
   </div>
@@ -295,7 +317,7 @@ function selectStage(index) {
   if(index!==3){$('wave').setAttribute('aria-valuemin','0');$('wave').setAttribute('aria-valuemax','360')}
   else for(const a of ['aria-valuemin','aria-valuemax','aria-valuenow','aria-valuetext']) $('wave').removeAttribute(a);
   evaluatePI();
-  buildControls();draw();
+  buildControls();syncView();draw();
 }
 function surface(id) {
   const canvas=$(id), box=canvas.getBoundingClientRect();
@@ -326,6 +348,188 @@ function arrow(ctx,from,to,ink,width=2) {
   for(const phi of [-.53,.53])ctx.lineTo(to[0]-tip*Math.cos(angle+phi),to[1]-tip*Math.sin(angle+phi));
   ctx.closePath();ctx.fillStyle=ink;ctx.fill();
 }
+// Orthographic view of the outer-rotor geometry. Dimensions are schematic.
+const cameraHome = {az:-.58, el:.91, zoom:1};
+const camera = {...cameraHome, exploded:false};
+const sceneModes = ['3d','3d','3d','2d','3d','2d'];
+const polarPoint=(r,t,z)=>[r*Math.cos(t),r*Math.sin(t),z];
+const metal = ['#2a3d50','#60788c','#354e63','#20303f'];
+const iron = ['#354c60','#8b9eaf','#506d83','#263c51'];
+const magnetN = ['#8e3c4e','#ff9bb4','#bd647c','#562c3c'];
+const magnetS = ['#355d82','#90c1fb','#5485ae','#253e5a'];
+
+function annular(target,inside,outside,low,high,start,end,palette,part,cap=false) {
+  const shape=(r,t,z)=>polarPoint(r,t,z);
+  const a=shape(inside,start,low),b=shape(outside,start,low),c=shape(outside,end,low),d=shape(inside,end,low);
+  const e=shape(inside,start,high),f=shape(outside,start,high),g=shape(outside,end,high),h=shape(inside,end,high);
+  const middle=(start+end)/2;
+  const add=(vertices,ink)=>target.push({vertices,ink,part,middle});
+  add([a,d,c,b],palette[3]);add([e,f,g,h],palette[1]);
+  add([b,c,g,f],palette[Math.cos(middle+.55)>.1?2:0]);add([a,e,h,d],palette[3]);
+  if(cap){add([a,b,f,e],palette[0]);add([d,h,g,c],palette[2])}
+}
+function continuousRing(faces,inner,outer,lo,hi,palette,part) {
+  for(let j=0;j<40;j++)annular(faces,inner,outer,lo,hi,rad(j*9),rad((j+1)*9),palette,part);
+}
+function motorGeometry() {
+  const faces=[];
+  continuousRing(faces,.01,1.22,-.72,-.57,metal,'base');
+  continuousRing(faces,.19,.64,-.55,.26,iron,'stator');
+  for(let j=0;j<12;j++){
+    const t=rad(j*30);
+    const winding=[
+      ['#236859','#67efd2','#319480','#164940'],
+      ['#94643e','#ffc47f','#b07a47','#643f29'],
+      ['#624b94','#bc9eff','#8361b2','#423368']
+    ][Math.floor((j+1)/2)%3];
+    annular(faces,.57,1.08,-.47,.33,t-.235,t+.235,winding,'stator',true);
+    annular(faces,.99,1.25,-.53,.28,t-.165,t+.165,iron,'stator',true);
+    for(const edge of [t-.14,t,t+.14]) {
+      annular(faces,.66,1.09,.33,.355,edge-.019,edge+.019,winding,'stator');
+    }
+  }
+  continuousRing(faces,.004,.17,-.87,.88,iron,'shaft');
+  continuousRing(faces,.16,.31,.22,.35,metal,'shaft');
+  continuousRing(faces,1.51,1.66,-.48,.51,metal,'shell');
+  continuousRing(faces,1.47,1.67,.51,.59,iron,'shell');
+  continuousRing(faces,1.45,1.67,-.52,-.44,iron,'shell');
+  for(let j=0;j<14;j++){
+    const t=j*2*Math.PI/14,ink=j%2?magnetS:magnetN;
+    annular(faces,1.33,1.52,-.46,.47,t-.18,t+.18,ink,'magnet',true);
+  }
+  return faces;
+}
+const motorFaces=motorGeometry();
+function face(ctx,points,ink) {
+  ctx.beginPath();ctx.moveTo(points[0][0],points[0][1]);
+  for(const [x,y] of points.slice(1))ctx.lineTo(x,y);
+  ctx.closePath();ctx.fillStyle=ink;ctx.fill();
+  // A same-color hairline closes antialiasing gaps between neighboring facets.
+  ctx.lineWidth=.65;ctx.strokeStyle=ink;ctx.stroke();
+}
+function motorScene(ctx,w,h,i,v) {
+  const az=camera.az,el=camera.el,sa=Math.sin(az),ca=Math.cos(az),se=Math.sin(el),ce=Math.cos(el);
+  const scale=Math.min(w/5.8,h/4.75)*camera.zoom;
+  const cy=h*(camera.exploded?.55:.51);
+  const project=([x,y,z])=>{
+    const sideways=x*ca-y*sa,forward=x*sa+y*ca;
+    return [w/2+sideways*scale,cy-(forward*se+z*ce)*scale,-forward*ce+z*se];
+  };
+  const point=(r,t,z)=>project(polarPoint(r,t,z)).slice(0,2);
+  for (let j=-5;j<=5;j++){
+    const p=j*.5,t=2.5,z=-.81;
+    path(ctx,[project([p,-t,z]).slice(0,2),project([p,t,z]).slice(0,2)],'#22344a');
+    path(ctx,[project([-t,p,z]).slice(0,2),project([t,p,z]).slice(0,2)],'#22344a');
+  }
+  const rotorAngle=rad(state.angle)/7,cr=Math.cos(rotorAngle),sr=Math.sin(rotorAngle);
+  const lift=camera.exploded?1.06:0;
+  const faces=[];
+  for(const part of motorFaces){
+    const rotates=part.part==='magnet'||part.part==='shell'||part.part==='shaft';
+    const near=-Math.sin(part.middle+rotorAngle+az);
+    if(!camera.exploded&&((part.part==='shell'&&near>.08)||(part.part==='magnet'&&near>.63)))continue;
+    const dz=part.part==='magnet'||part.part==='shell'?lift:0;
+    const positions=part.vertices.map(([x,y,z])=>project(rotates?[x*cr-y*sr,x*sr+y*cr,z+dz]:[x,y,z]));
+    const depth=positions.reduce((sum,p)=>sum+p[2],0)/positions.length;
+    faces.push({positions,depth,ink:part.ink});
+  }
+  faces.sort((a,b)=>a.depth-b.depth);
+  for(const item of faces)face(ctx,item.positions,item.ink);
+  const n=state.stage;
+  const z=camera.exploded?1.69:.67;
+  const origin=point(0,0,z);
+  const direction = (t,r,name,ink) => {
+    arrow(ctx,point(n===0?.49:-r*.74,t,z),point(r,t,z),ink,1.35);
+    const at=point(r+.16,t,z);
+    label(ctx,name,...at,ink,14,'center');
+  };
+  const angle=rad(state.angle),estimated=rad(state.angle+state.offset);
+  if(n===0){
+    for(let j=0;j<3;j++){
+      const t=j*2*Math.PI/3;
+      direction(t,2.07,'ABC'[j],phaseColors[j]);
+      arrow(ctx,point(1.56,t,z),point(1.56+i.abc[j]*.48,t,z),phaseColors[j],4);
+    }
+  }else{
+    direction(0,2.07,'α',color.x);
+    direction(Math.PI/2,2.07,'β',color.y);
+    if(n===2||n===4){
+      direction(estimated,1.76,'d',color.b);
+      direction(estimated+Math.PI/2,1.76,'q',color.c);
+    }
+    if(n===3){direction(angle+Math.PI/2,1.82,'q',color.c)}
+    let xy=[i.a,i.b];
+    if(n===3)xy=rotate(0,pi.i,angle);
+    if(n===4)xy=[v.a,v.b];
+    if(n===5)xy=[v.avg[0],(v.avg[1]-v.avg[2])/Math.sqrt(3)];
+    const r=Math.hypot(...xy),scaleVector=(n>=4?1.63/Math.max(2.3,r):1.3/Math.max(1,r));
+    const tip=project([xy[0]*scaleVector,xy[1]*scaleVector,z]).slice(0,2);
+    if(n===2){
+      const d=point(i.d*scaleVector,estimated,z);
+      const q=point(i.q*scaleVector,estimated+Math.PI/2,z);
+      path(ctx,[origin,d,tip],color.b,1.7,[5,4]);
+      path(ctx,[origin,q,tip],color.c,1.7,[5,4]);
+    }
+    arrow(ctx,origin,tip,color.a,3.7);
+  }
+  circle(ctx,...origin,3,null,color.text);
+  label(ctx,camera.exploded?'外转子 · 分解示意':'外转子 · 剖切示意',13,17,color.muted,12);
+  label(ctx,'机械角 '+fmt(state.angle/7,1)+'°',w-12,h-15,color.muted,12,'right');
+}
+function syncView() {
+  const is3D=sceneModes[state.stage]==='3d';
+  $('view-3d').setAttribute('aria-pressed',is3D);
+  $('view-2d').setAttribute('aria-pressed',!is3D);
+  $('camera-controls').hidden=!is3D;
+  $('camera-help').hidden=!is3D;
+  $('scene').dataset.view=is3D?'3d':'2d';
+  $('scene').tabIndex=is3D?0:-1;
+  $('explode').setAttribute('aria-pressed',camera.exploded);
+  $('explode').textContent=camera.exploded?'合拢结构':'分解结构';
+  $('zoom').value=camera.zoom;
+}
+for(const view of ['3d','2d']){
+  $('view-'+view).addEventListener('click',()=>{
+    sceneModes[state.stage]=view;
+    syncView();draw();
+  });
+}
+$('explode').addEventListener('click',()=>{
+  camera.exploded=!camera.exploded;
+  syncView();draw();
+});
+function resetCamera(){
+  Object.assign(camera,cameraHome);
+  syncView();draw();
+}
+$('camera-reset').addEventListener('click',resetCamera);
+$('zoom').addEventListener('input',(event)=>{camera.zoom=Number(event.target.value);draw()});
+function orbit(dAz,dEl) {
+  camera.az+=dAz;
+  camera.el=clamp(camera.el+dEl,.22,1.49);
+  draw();
+}
+const scene=$('scene');
+let dragCamera=null;
+scene.addEventListener('pointerdown',(event)=>{
+  if(sceneModes[state.stage]!=='3d'||event.button!==0||dragCamera)return;
+  scene.setPointerCapture(event.pointerId);
+  dragCamera={id:event.pointerId,x:event.clientX,y:event.clientY};
+  scene.focus({preventScroll:true});
+});
+scene.addEventListener('pointermove',(event)=>{
+  if(dragCamera?.id!==event.pointerId)return;
+  orbit((event.clientX-dragCamera.x)*.009,(event.clientY-dragCamera.y)*.009);
+  dragCamera.x=event.clientX;dragCamera.y=event.clientY;
+});
+scene.addEventListener('lostpointercapture',(event)=>{if(dragCamera?.id===event.pointerId)dragCamera=null});
+scene.addEventListener('keydown',(event)=>{
+  if(sceneModes[state.stage]!=='3d')return;
+  const arrows={ArrowLeft:[-.13,0],ArrowRight:[.13,0],ArrowUp:[0,.1],ArrowDown:[0,-.1]};
+  if(event.key in arrows){event.preventDefault();orbit(...arrows[event.key])}
+  if(event.key==='Home'){event.preventDefault();resetCamera()}
+});
+
 function axesScene(ctx,w,h,i,v) {
   const stage=state.stage, isPhase=stage===0, isVoltage=stage===4, isPark=stage===2;
   const center=[w/2,h/2+2],radius=Math.min(w*.35,h*.385);
@@ -339,13 +543,13 @@ function axesScene(ctx,w,h,i,v) {
   if(isPhase){
     for(let j=0;j<12;j++){
       const angle=j*Math.PI/6;
-      path(ctx,[dot(radius*.87,angle),dot(radius*.98,angle)],'#35516a',6);
+      path(ctx,[dot(radius*.58,angle),dot(radius*.70,angle)],'#35516a',6);
     }
     const theta=rad(state.angle)/7;
-    circle(ctx,...center,radius*.52,'#3d6474','#132737');
+    circle(ctx,...center,radius*.83,'#3d6474');
     for(let j=0;j<14;j++){
       const angle=theta+j*Math.PI/7;
-      path(ctx,[dot(radius*.43,angle),dot(radius*.50,angle)],j%2?color.x:color.y,5);
+      path(ctx,[dot(radius*.83,angle),dot(radius*.92,angle)],j%2?color.x:color.y,5);
     }
     for(let k=0;k<3;k++){
       const t=k*Math.PI*2/3, val=i.abc[k];
@@ -489,10 +693,17 @@ function draw() {
     ['转子电压指令转换到定子平面',[['电压矢量',color.a],['d 轴',color.b],['q 轴',color.c]]],
     [v.clipped?'桥臂占空比削顶':'三相高侧开关脉冲',[['A 相',color.a],['B 相',color.b],['C 相',color.c]]]
   ];
-  if(n===3)piScene(ctx,w,h);else if(n===5)pwmScene(ctx,w,h,v.duty);else axesScene(ctx,w,h,i,v);
-  const [caption,keys]=sceneLabels[n];
+  const is3D=sceneModes[n]==='3d';
+  let [caption,keys]=sceneLabels[n];
+  if(is3D){
+    motorScene(ctx,w,h,i,v);
+    if(n===3){caption='锁轴模型 · q 轴电流示意';keys=[['q 轴电流',color.a]]}
+    if(n===5){caption='当前占空比合成的有效平均电压';keys=[['有效电压矢量',color.a]]}
+  }else if(n===3)piScene(ctx,w,h);else if(n===5)pwmScene(ctx,w,h,v.duty);else axesScene(ctx,w,h,i,v);
+
   if($('scene-caption').textContent!==caption)$('scene-caption').textContent=caption;
-  $('scene').setAttribute('aria-label',n===0?'三相绕组电流方向和大小，'+caption:caption);
+  const viewLabel=is3D?(camera.exploded?'可旋转三维外转子分解图，':'可旋转三维外转子剖切图，'):'';
+  $('scene').setAttribute('aria-label',viewLabel+(n===0?'三相绕组电流方向和大小，'+caption:caption));
   legend('scene-legend',keys);
   const metrics=[
     i.abc.map((item,j)=>aMetric([ 'Ia · 重建', 'Ib · 采样', 'Ic · 采样'][j],item,phaseColors[j])),
