@@ -342,12 +342,12 @@ TEST_CASE("signal injection: pitch range and independent voltage-mode guards") {
     CHECK(bright.axis.audio.start_injection(MotorAudio::TARGET_IQ_CURRENT, 391.996f, 0.020f, 0.2f));
     Session treble;
     CHECK_FALSE(treble.axis.audio.start_injection(MotorAudio::TARGET_IQ_CURRENT, 987.77f, 0.021f, 0.2f));
-    CHECK_FALSE(treble.axis.audio.start_injection(MotorAudio::TARGET_IQ_CURRENT, 1001.0f, 0.020f, 0.2f));
+    CHECK_FALSE(treble.axis.audio.start_injection(MotorAudio::TARGET_IQ_CURRENT, 1001.0f, 0.021f, 0.2f));
     CHECK(treble.axis.audio.start_injection(MotorAudio::TARGET_IQ_CURRENT, 987.77f, 0.020f, 0.2f));
     Session octave;
-    CHECK_FALSE(octave.axis.audio.start_injection(MotorAudio::TARGET_IQ_CURRENT, 1975.54f, 0.011f, 0.2f));
-    CHECK_FALSE(octave.axis.audio.start_injection(MotorAudio::TARGET_IQ_CURRENT, 2001.0f, 0.010f, 0.2f));
-    CHECK(octave.axis.audio.start_injection(MotorAudio::TARGET_IQ_CURRENT, 1975.54f, 0.010f, 0.2f));
+    CHECK_FALSE(octave.axis.audio.start_injection(MotorAudio::TARGET_IQ_CURRENT, 1760.0f, 0.021f, 0.2f));
+    CHECK_FALSE(octave.axis.audio.start_injection(MotorAudio::TARGET_IQ_CURRENT, 2001.0f, 0.020f, 0.2f));
+    CHECK(octave.axis.audio.start_injection(MotorAudio::TARGET_IQ_CURRENT, 1760.0f, 0.020f, 0.2f));
     signal_injection::CurrentLoop loop;
     loop.target = Target::vq_voltage;
     loop.direct_current_limit = 0.12f;

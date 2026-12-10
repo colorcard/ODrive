@@ -68,8 +68,8 @@ float MotorAudio::get_maximum_voltage_frequency() const {
 
 float MotorAudio::get_maximum_iq_frequency() const {
     const auto& config = axis_.motor_.config_;
-    // The additional octave uses sampled winding feedforward and a smaller
-    // current request. Leave at least four control samples per tone cycle.
+    // The additional octave uses sampled winding feedforward. Leave at
+    // least four control samples per tone cycle.
     return std::max(get_maximum_frequency(), 2.0f * signal_injection::iq_frequency_limit(
         current_meas_hz, config.current_control_bandwidth, config.phase_resistance,
         config.phase_inductance));

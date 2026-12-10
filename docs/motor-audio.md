@@ -27,7 +27,7 @@
 | 目标参数 | 注入点与峰值范围 | 监测 |
 | --- | --- | --- |
 | 0 `ID_CURRENT` | Id 电流给定，0.01–0.20 A | Iq 异常与 Id 跟踪 |
-| 1 `IQ_CURRENT` | Iq 电流给定，0.01–0.06 A。超过常规电流频率上限时只允许 0.01–0.025 A。超过 `2 × 电流环带宽/(2π)` 时峰值再降至 0.020 A。超过 Iq 高音区标准上限时仅允许 0.010 A | Id 异常、Iq 跟踪和原始 Iq 峰值。高音区另有 0.30 A 瞬时电流矢量上限，受有效限流约束。Iq 注入会直接激励转矩 |
+| 1 `IQ_CURRENT` | Iq 电流给定，0.01–0.06 A。超过常规电流频率上限时只允许 0.01–0.025 A。超过 `2 × 电流环带宽/(2π)` 时峰值再降至 0.020 A，该上限同样适用于离散绕组前馈音区 | Id 异常、Iq 跟踪和原始 Iq 峰值。高音区另有 0.30 A 瞬时电流矢量上限，受有效限流约束。Iq 注入会直接激励转矩 |
 | 2 `VD_VOLTAGE` | Vd 电压，0.001–0.020 V | 注入轴原始峰值和电流矢量 RMS 上限 0.20 A，随有效电流降额 |
 | 3 `VQ_VOLTAGE` | Vq 电压，0.001–0.010 V | 注入轴原始峰值和电流矢量 RMS 上限 0.12 A，随有效电流降额。Vq 注入会产生转矩电流 |
 
@@ -67,6 +67,7 @@ print(audio.status, audio.is_playing, audio.elapsed_time, audio.stop_reason)
 
 ```bash
 ~/.venvs/odrive/bin/python -P tools/motor_audio.py --serial-number YOUR_SERIAL --confirm-bench single
+~/.venvs/odrive/bin/python -P tools/motor_audio.py --serial-number YOUR_SERIAL --confirm-bench loud
 ~/.venvs/odrive/bin/python -P tools/motor_audio.py --serial-number YOUR_SERIAL --confirm-bench sequence
 ~/.venvs/odrive/bin/python -P tools/motor_audio.py --serial-number YOUR_SERIAL --confirm-bench bright
 ~/.venvs/odrive/bin/python -P tools/motor_audio.py --serial-number YOUR_SERIAL --confirm-bench treble
@@ -83,6 +84,8 @@ print(audio.status, audio.is_playing, audio.elapsed_time, audio.stop_reason)
 `treble-up` 再移高四个半音至约 659–988 Hz。8 kHz 控制环在最高音仍每周期运行约 8.1 次。播放峰值继续使用 0.020 A，并保留 0.30 A 瞬时 dq 电流矢量门限。
 
 `treble-octave` 将 `treble-up` 的频率精确乘二至约 1319–1976 Hz，峰值给定为 0.010 A。该试验频段以每拍保持电压的离散 RL 模型计算前馈，最高音约为每周期 4.05 拍。系数只在轴线程准备时计算，电流 PI、逐拍电流保护及 PWM 载波继续运行。
+
+`loud` 在相同离散绕组前馈音区播放 1760 Hz、0.020 A 峰值的 0.22 s 单音。该预设使用完整的静止检查、电流跟踪和原始 dq 瞬时保护。
 
 ## 本地验证
 

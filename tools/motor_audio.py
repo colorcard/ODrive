@@ -77,7 +77,7 @@ def main():
     parser.add_argument("--serial-number", required=True)
     parser.add_argument("--confirm-bench", action="store_true",
                         help="Confirm the fixed, unloaded motor and low-current bench are ready")
-    parser.add_argument("demo", choices=("single", *MELODY_PRESETS))
+    parser.add_argument("demo", choices=("single", "loud", *MELODY_PRESETS))
     args = parser.parse_args()
     if not args.confirm_bench:
         parser.error("Remove propellers and other loads, fix the motor, confirm low-current limits, then pass --confirm-bench")
@@ -88,6 +88,9 @@ def main():
     axis = device.axis0
     if args.demo == "single":
         play_note(axis, 80.0, 0.05, 0.20)
+        return
+    if args.demo == "loud":
+        play_note(axis, 1760.0, 0.020, 0.22, q_axis=True)
         return
 
     # The host supplies the next note only after the preceding session disarms.

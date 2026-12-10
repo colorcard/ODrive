@@ -76,10 +76,7 @@ inline float iq_frequency_limit(float sample_rate, float bandwidth, float resist
 }
 
 inline float iq_peak_limit(float frequency, float bandwidth, float sample_rate, bool extended_pitch) {
-    if (extended_pitch) {
-        return min_amplitude;
-    }
-    if (frequency > 2.0f * bandwidth / two_pi) {
+    if (extended_pitch || frequency > 2.0f * bandwidth / two_pi) {
         return max_treble_iq;
     }
     return frequency > frequency_limit(sample_rate, bandwidth) ? max_high_pitch_iq :
