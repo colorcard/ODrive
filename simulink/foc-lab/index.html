@@ -1,0 +1,605 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="跟着 ODrive PMSM 仿真交互学习三相采样、Clarke、Park、电流 PI 与 SVPWM。">
+<title>看见 FOC · ODrive 交互实验台</title>
+<link rel="icon" href="data:,">
+<style>
+:root{color-scheme:dark;--bg:#0a111a;--panel:#111b28;--well:#0d1621;--line:#27374b;--text:#edf4ff;--muted:#9bacbf;--teal:#67efd2;--amber:#ffc47f;--violet:#bc9eff;--blue:#83b9ff;--rose:#ff9bb4;--radius:18px;font-family:system-ui,-apple-system,"PingFang SC","Microsoft YaHei",sans-serif}
+*{box-sizing:border-box}
+body{margin:0;background:radial-gradient(ellipse at 30% 0%,#152637 0%,var(--bg) 42%);color:var(--text);line-height:1.65}
+button,input{font:inherit}
+button{color:inherit;cursor:pointer}
+button:focus-visible,input:focus-visible,canvas:focus-visible,a:focus-visible{outline:2px solid var(--teal);outline-offset:4px}
+a{color:var(--teal);text-underline-offset:4px}
+h1,h2,h3,p{margin:0}
+.shell{width:min(1280px,100% - 64px);margin:auto}
+.site-head{display:flex;align-items:center;justify-content:space-between;padding:20px 0 15px;border-bottom:1px solid var(--line)}
+.brand{display:flex;align-items:center;gap:11px;font-weight:750;letter-spacing:.06em}
+.mark{display:inline-grid;place-items:center;width:32px;height:32px;border:1px solid #346b69;border-radius:9px;color:var(--teal);font-size:21px;background:#112b32}
+.site-head a{font-size:.875rem;color:var(--muted);text-decoration:none}
+.hero{display:flex;justify-content:space-between;align-items:end;padding:27px 0 26px;gap:24px}
+h1{font-size:clamp(2.35rem,5.45vw,4.7rem);line-height:1.06;letter-spacing:-.045em;font-weight:820}
+h1 span{color:var(--teal)}
+.hero p{color:#b9c8d9;margin-top:13px;max-width:43em}
+.model{padding:11px 15px;border:1px solid var(--line);border-radius:12px;background:#101e2b;color:#b7c7d8;font-size:.875rem;white-space:nowrap}
+.model strong{display:block;color:var(--text)}
+.stage-nav{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:8px;margin-bottom:17px}
+.stage-nav button{border:1px solid var(--line);text-align:left;padding:9px 12px;border-radius:11px;background:#111c29;line-height:1.35}
+.stage-nav button:hover,.secondary:hover,.experiment:hover{border-color:#608296;background:#182736}
+.stage-nav strong{display:block;font-size:.95rem}
+.stage-nav small{color:var(--muted);font-size:.79rem}
+.stage-nav [aria-selected=true]{background:#102e34;border-color:#4abaab}
+.stage-nav [aria-selected=true] strong{color:var(--teal)}
+.workbench{display:grid;grid-template-columns:minmax(0,1fr) minmax(280px,350px);gap:16px;align-items:start}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:var(--radius)}
+.visual{padding:17px 19px}
+.section-head{display:flex;gap:16px;justify-content:space-between;align-items:start;margin-bottom:12px}
+.stage-group{letter-spacing:.09em;font-size:.8rem;font-weight:720;color:var(--teal)}
+h2{font-size:clamp(1.35rem,2.2vw,1.9rem);line-height:1.3}
+h3{font-size:1.05rem}
+.actions{display:flex;gap:7px;flex-wrap:wrap;justify-content:flex-end}
+.primary,.secondary,.experiment,.answer{padding:7px 12px;min-height:40px;border-radius:9px;border:1px solid var(--line);background:#152334;font-size:.875rem;font-weight:700}
+.primary{background:var(--teal);color:#072624;border-color:var(--teal);min-width:73px}
+.primary:hover{background:#9ff7e4}
+.secondary:disabled{opacity:.45;cursor:default}
+.plot{border:1px solid #223348;border-radius:13px;overflow:hidden;background:var(--well)}
+canvas{display:block;width:100%}
+#scene{height:clamp(274px,32vw,362px);touch-action:auto}
+#wave{height:157px;touch-action:pan-y}
+#wave[data-scrub=true]{cursor:crosshair}
+.plot-bar{padding:8px 12px;border-top:1px solid #223348;display:flex;align-items:center;gap:8px 18px;justify-content:space-between;flex-wrap:wrap;color:var(--muted);font-size:.8rem}
+.legend{display:flex;flex-wrap:wrap;gap:6px 14px}
+.key{display:inline-flex;align-items:center;gap:6px;white-space:nowrap}
+.key::before{content:"";display:block;width:12px;height:3px;border-radius:5px;background:var(--key)}
+.readouts{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:10px 0}
+.metric{border:1px solid #26374a;background:#111e2d;border-radius:10px;padding:7px 11px;overflow-wrap:anywhere}
+.metric span{display:block;color:var(--muted);font-size:.79rem}
+.metric output{color:var(--ink,var(--text));font:700 clamp(.95rem,1.8vw,1.28rem)/1.35 ui-monospace,SFMono-Regular,monospace;font-variant-numeric:tabular-nums}
+.side{display:grid;gap:12px}
+.side .card{padding:15px 16px}
+.controls{display:grid;gap:9px;margin-top:8px}
+.field{display:grid;grid-template-columns:1fr auto;align-items:center;gap:0 8px}
+.field label{font-size:.91rem;color:#c8d7e8}
+.field output{font:650 .89rem ui-monospace,monospace;color:var(--teal)}
+.field input[type=range]{width:100%;height:24px;margin:0;grid-column:1/-1;accent-color:var(--teal)}
+.toggle{display:flex;align-items:center;gap:8px;min-height:33px;font-size:.91rem}
+.toggle input{width:18px;height:18px;accent-color:var(--teal)}
+#control-note{color:var(--muted);font-size:.82rem;margin-top:8px}
+.lesson p{margin:5px 0 9px}
+.lesson .challenge{border-left:2px solid #649c9e;padding-left:10px;margin:10px 0 0;color:#b0c9d1;font-size:.92rem}
+details{margin-top:9px;color:#aabbcf;font-size:.88rem}
+summary{cursor:pointer;font-weight:700;color:#c8daed}
+.formula{padding:7px 0 0;white-space:pre-line;font-family:ui-monospace,monospace;overflow-wrap:anywhere}
+.practice{margin:24px 0 17px}
+.practice>h2{margin-bottom:10px}
+.experiments{display:grid;grid-template-columns:repeat(3,1fr);gap:12px}
+.experiment{text-align:left;padding:12px 14px;line-height:1.6}
+.experiment span{display:block;color:var(--muted);font-weight:400}
+.quiz{margin-top:12px;padding:14px 16px}
+.quiz p{margin:3px 0 8px}
+.choices{display:flex;flex-wrap:wrap;gap:7px}
+.answer[aria-pressed=true]{border-color:var(--teal);color:var(--teal)}
+#quiz-result:not(:empty){margin-top:8px;color:var(--teal)}
+footer{padding:13px 0 26px;border-top:1px solid var(--line);color:var(--muted);font-size:.86rem}
+@media(max-width:900px){.workbench{grid-template-columns:minmax(0,1fr) 278px}.shell{width:min(100% - 32px,1280px)}.visual{padding:12px}.stage-nav button{padding:8px}}
+@media(max-width:720px){
+  .workbench{grid-template-columns:minmax(0,1fr);gap:12px}
+  .visual,.side{display:contents}
+  .section-head{order:0;align-items:center;margin:0}
+  .scene-plot{order:1}
+  .readouts{order:2;margin:0}
+  .control-card{order:3}
+  .wave-plot{order:4}
+  .lesson{order:5}
+  .hero{align-items:start;display:block}.model{display:inline-block;margin-top:12px}
+  .stage-nav{grid-template-columns:repeat(3,1fr)}
+  .experiments{grid-template-columns:1fr}
+}
+@media(max-width:495px){.actions{gap:5px}.actions button{padding-inline:8px;min-width:0}.section-head{gap:8px}#scene{height:290px}.site-head a{font-size:.75rem}.metric{padding:6px}.hero{padding-block:20px}}
+@media(prefers-reduced-motion:reduce){*{scroll-behavior:auto!important}}
+</style>
+</head>
+<body>
+<div class="shell">
+<header class="site-head"><div class="brand"><span class="mark" aria-hidden="true">∿</span> ODrive 实验笔记</div><a href="#practice">动手实验</a></header>
+<section class="hero">
+  <div><h1>看见 <span>FOC</span></h1><p>FOC（磁场定向控制）把三相电流变成两个易于控制的分量。拖动电角度，跟着电流和电压走一遍闭环。</p></div>
+  <div class="model"><strong>X2212 · PMSM 教学实验</strong>7 对极 · 12 V 母线基线 · 125 µs 控制周期</div>
+</section>
+<main>
+<nav class="stage-nav" id="stage-nav" role="tablist" aria-label="FOC 信号链"></nav>
+<section class="workbench" id="workbench" role="tabpanel">
+  <div class="card visual">
+    <div class="section-head"><div><p class="stage-group" id="stage-group"></p><h2 id="stage-title"></h2></div><div class="actions"><button id="play" class="primary" type="button"></button><button id="step" class="secondary" type="button">单步</button><button id="reset" class="secondary" type="button">复位</button></div></div>
+    <div class="plot scene-plot"><canvas id="scene" role="img"></canvas><div class="plot-bar"><span id="scene-caption"></span><div class="legend" id="scene-legend"></div></div></div>
+    <div id="readouts" class="readouts"></div>
+    <div class="plot wave-plot"><canvas id="wave" tabindex="0"></canvas><div class="plot-bar"><span id="wave-caption"></span><div class="legend" id="wave-legend"></div></div></div>
+  </div>
+  <aside class="side">
+    <section class="card control-card"><h3>动手调一调</h3><div id="controls" class="controls"></div><p id="control-note"></p></section>
+    <section class="card lesson"><h3 id="lesson-title"></h3><p id="lesson-copy"></p><p class="challenge" id="lesson-task"></p><details id="math"><summary>展开公式和仿真对应模块</summary><div class="formula" id="lesson-formula"></div></details></section>
+  </aside>
+</section>
+<section class="practice" id="practice" aria-labelledby="practice-title">
+  <h2 id="practice-title">用三个小实验验证直觉</h2>
+  <div class="experiments">
+    <button class="experiment" data-experiment="park">坐标轴跟着转子转<span>看三相在变、dq 读数保持不变。</span></button>
+    <button class="experiment" data-experiment="offset">编码器偏了 30°<span>观察 q 轴电流的读数怎样混入 d 轴。</span></button>
+    <button class="experiment" data-experiment="limit">母线电压不够了<span>观察电压圆限幅怎样影响电流跟踪。</span></button>
+  </div>
+  <div class="card quiz"><h3>检查你的理解</h3><p>电流矢量大小固定，并且与转子同步旋转。用跟随转子的坐标去观察，哪组读数可以保持不变？</p><div class="choices" id="quiz">
+    <button type="button" class="answer" data-answer="phase" aria-pressed="false">Ia、Ib、Ic</button>
+    <button type="button" class="answer" data-answer="dq" aria-pressed="false">Id、Iq</button>
+    <button type="button" class="answer" data-answer="duty" aria-pressed="false">三相占空比</button>
+  </div><div id="quiz-result" role="status"></div></div>
+</section>
+</main>
+<footer>对应 <a href="../README.md#三相端口-pmsm-版本">ODriveServoPMSM 模型说明</a>。本页用理想三相电流和锁轴 RL（电阻＋电感）模型演示内环与调制。位置、速度闭环和连续三相电机响应可在 Simulink 中查看。</footer>
+</div>
+<script>
+'use strict';
+const $ = (id) => document.getElementById(id);
+const color = {a:'#67efd2', b:'#ffc47f', c:'#bc9eff', x:'#83b9ff', y:'#ff9bb4', muted:'#9bacbf', grid:'#27374b', text:'#edf4ff'};
+const stages = [
+  {tab:'三相采样', sub:'电机 → 电流', group:'电流反馈', title:'先认出三相电流', lesson:'为什么测两相就够？',
+    copy:'图中的 A、B、C 是三相绕组的电角度方向。电流读数的正负表示流向。星点悬空时，流进电机的电流总和为零，ODrive v3 只用 B、C 两相就能推回 A 相。',
+    task:'拖动电角度，看哪一相先过零，再留意三相读数相加是多少。',
+    formula:'Ia = −Ib − Ic\n仿真模块 · 电流采样与变换 / B C 两相采样'},
+  {tab:'Clarke', sub:'abc → αβ', group:'电流反馈', title:'用两条固定轴表示电流', lesson:'把三根读数合成一个箭头',
+    copy:'α 轴对齐 A 相，β 轴与它垂直。电流仍在定子平面旋转，只需两条互相垂直的坐标轴，就能记录箭头的方向和大小。',
+    task:'拖动电角度，观察 α、β 投影轮流增大。箭头的长度保持多少？',
+    formula:'iα = Ia\niβ = (Ib − Ic) / √3\n仿真模块 · 电流采样与变换 / Clarke'},
+  {tab:'Park', sub:'αβ → dq', group:'电流反馈', title:'让坐标轴跟着转子转', lesson:'为什么 FOC 要换坐标？',
+    copy:'让 d 轴指向转子磁链，q 轴超前 90°。编码器估计机械角，乘以 7 后得到校准零点参考下的电角度。电流矢量在定子上旋转，转子坐标里的投影可以保持固定。对这台教学用的等电感 PMSM，Iq 决定转矩方向和大小。',
+    task:'先把角度误差设为 0°，播放并观察 Id、Iq。再加 30° 误差，看看有多少读数跑到 d 轴。',
+    formula:'Id = iα cos θ̂ + iβ sin θ̂\nIq = −iα sin θ̂ + iβ cos θ̂\nθ̂ = 电角度 + 估计角误差\n仿真模块 · 电流采样与变换 / Park'},
+  {tab:'电流 PI', sub:'误差 → Vdq', group:'电流闭环', title:'用电压纠正电流误差', lesson:'P 看当前误差，I 记住历史误差',
+    copy:'以 q 轴为例，给定与反馈的差越大，P 项立刻给出越大的电压。I 项持续补足稳态所需电压。这个实验锁定转子，用绕组的电阻和电感演示电流从零开始爬升。',
+    task:'点击播放。切换「积分项」再复位重跑，比较最终误差。降低母线电压，观察限幅时给定和反馈能否重合。',
+    formula:'e = Iq* − Iq，Vq = Kp·e + 积分状态\nKp = L·带宽，Ki = R·带宽\n积分正常更新为 I + Ki·e·Ts，饱和时 I × 0.99\n本页锁轴单轴模型，Vd = 0，电压上限 = 0.8Vbus / √3\n仿真模块 · dq 电流环 PI / dq 电压圆限幅'},
+  {tab:'逆变换', sub:'dq → αβ → abc', group:'电压输出', title:'把电压指令转回三相', lesson:'从转子坐标回到定子',
+    copy:'电流 PI 给出转子坐标里的 Vd、Vq。逆 Park 先把它们转回固定坐标，逆 Clarke 再生成三路相电压给定。',
+    task:'设 Vd 为 0，改变 Vq 的正负，观察电压箭头和三相波形怎样翻转。',
+    formula:'Vα = Vd cos θ̂ − Vq sin θ̂\nVβ = Vd sin θ̂ + Vq cos θ̂\nVa = Vα，Vb = −Vα/2 + √3·Vβ/2，Vc = −Vα/2 − √3·Vβ/2\n仿真模块 · 电压变换与 SVPWM / 逆 Park、逆 Clarke'},
+  {tab:'SVPWM', sub:'Vabc → 占空比', group:'电压输出', title:'让逆变器合成三相电压', lesson:'占空比就是开关导通的时间份额',
+    copy:'母线有足够电压时，给三相加上相同的偏移，可以把占空比居中安排在 0% 到 100% 之间。只要各桥臂都没削顶，同时偏移三相不会改变相间电压。图中矩形脉冲显示一个中心对齐的 PWM 周期。',
+    task:'开关「SVPWM 公共分量」，同时观察 A 相占空比与 Vab。再降低母线电压，对比出现削顶后 Vab 的变化。',
+    formula:'V₀ = (max(Vabc) + min(Vabc)) / 2\nDₓ = 限制在 [0,1] 的 [0.5 + (Vₓ − V₀) / Vbus]\n有效平均相电压 = Vbus × (Dₓ − 平均 D)\n仿真模块 · 电压变换与 SVPWM / SVPWM、周期平均逆变器'}
+];
+const constants = {R:.11495, L:15.49e-6, Ts:125e-6, bw:1300};
+const initial = {angle:36, amp:.80, direct:0, offset:0, reference:.8, bus:12, integral:true, vd:0, vq:1.8, common:true};
+const state = {...initial, stage:0, playing:false};
+const pi = {i:0, integral:0, raw:0, applied:0, t:0, samples:[]};
+const phases = ['Ia','Ib','Ic'];
+const phaseColors = [color.a,color.b,color.c];
+const rad = (d) => d * Math.PI / 180;
+const clamp = (v,lo,hi) => Math.min(hi,Math.max(lo,v));
+const fmt = (value, places=2) => (Math.abs(value)<.5*10**-places ? 0 : value).toFixed(places);
+const inverseClarke = (a,b) => [a,(-a+Math.sqrt(3)*b)/2,(-a-Math.sqrt(3)*b)/2];
+const rotate = (d,q,t) => [d*Math.cos(t)-q*Math.sin(t),d*Math.sin(t)+q*Math.cos(t)];
+function currents(angle) {
+  const t = rad(angle), e = rad(angle+state.offset);
+  const abc = inverseClarke(...rotate(state.direct,state.amp,t));
+  abc[0] = -abc[1]-abc[2];
+  const a=abc[0], b=(abc[1]-abc[2])/Math.sqrt(3);
+  return {abc, a, b, d:a*Math.cos(e)+b*Math.sin(e), q:-a*Math.sin(e)+b*Math.cos(e)};
+}
+function voltages(angle) {
+  const [a,b] = rotate(state.vd,state.vq,rad(angle+state.offset));
+  const abc = inverseClarke(a,b);
+  const zero = state.common ? (Math.max(...abc)+Math.min(...abc))/2 : 0;
+  const raw = abc.map((v)=>.5+(v-zero)/state.bus);
+  const duty = raw.map((v)=>clamp(v,0,1));
+  const mean = duty.reduce((acc,d)=>acc+d,0)/3;
+  return {a,b,abc,duty,avg:duty.map((d)=>state.bus*(d-mean)), clipped:raw.some((d)=>d<0||d>1), zero};
+}
+const voltageLimit = ()=>.8*state.bus/Math.sqrt(3);
+function evaluatePI() {
+  pi.error = state.reference-pi.i;
+  pi.p = constants.L*constants.bw*pi.error;
+  pi.raw = pi.p + (state.integral ? pi.integral : 0);
+  pi.applied = clamp(pi.raw,-voltageLimit(),voltageLimit());
+  pi.saturated = Math.abs(pi.raw)>voltageLimit();
+}
+function resetPI() {
+  Object.assign(pi,{i:0,integral:0,t:0,samples:[]});
+  evaluatePI();
+  recordPI();
+}
+function recordPI() {
+  pi.samples.push({t:pi.t, i:pi.i, ref:state.reference});
+  if (pi.samples.length>241) pi.samples.shift();
+}
+function tickPI() {
+  evaluatePI();
+  if(state.integral) pi.integral = pi.saturated ? .99*pi.integral : pi.integral+constants.R*constants.bw*pi.error*constants.Ts;
+  const steady = pi.applied/constants.R;
+  pi.i = steady+(pi.i-steady)*Math.exp(-constants.R*constants.Ts/constants.L);
+  pi.t += constants.Ts;
+  evaluatePI();
+  recordPI();
+}
+const fields = {
+  angle:['电角度 θ',0,360,1,'°'], amp:['设定真 q 轴电流',-1,1,.01,' A'], direct:['设定真 d 轴电流',-1,1,.01,' A'],
+  offset:['估计角误差',-90,90,1,'°'], reference:['给定 Iq*',-1,1,.01,' A'], bus:['母线电压',.12,12,.01,' V'],
+  vd:['d 轴电压给定',-8,8,.1,' V'], vq:['q 轴电压给定',-8,8,.001,' V']
+};
+const stageFields = [['angle','amp'],['angle','amp'],['angle','amp','direct','offset'],['reference','bus'],['angle','offset','vd','vq'],['angle','offset','bus','vd','vq']];
+function fieldValue(key){const [,, ,step,unit]=fields[key]; return fmt(state[key],step>=1?0:step>=.1?1:step>=.01?2:3)+unit}
+const controlNotes = [
+  '电角度转一圈，对应机械轴转 1/7 圈。', '三相波形和 αβ 箭头使用同一组即时电流。',
+  '估计角误差只改变投影坐标，真电流矢量保持原位。',
+  '母线设为约 0.20 V 可以放大限幅现象。单步执行一个 125 µs 采样周期。',
+  '电压箭头由估计角旋转。下一关沿用此处的电压给定。',
+  '直接调节演示电压可观察调制削顶。当输入来自上一关 PI 时，PI 已先作电压限幅。'
+];
+const nav=$('stage-nav');
+for (const [i,s] of stages.entries()) {
+  const button=document.createElement('button');
+  button.type='button';button.id='tab-'+i;button.setAttribute('role','tab');
+  button.setAttribute('aria-controls','workbench');
+  button.innerHTML='<strong>'+s.tab+'</strong><small>'+s.sub+'</small>';
+  button.addEventListener('click',()=>selectStage(i));
+  button.addEventListener('keydown',(event)=>{
+    const moves={ArrowRight:(i+1)%stages.length,ArrowLeft:(i+stages.length-1)%stages.length,Home:0,End:stages.length-1};
+    if(event.key in moves){event.preventDefault();selectStage(moves[event.key]);nav.children[moves[event.key]].focus()}
+  });
+  nav.append(button);
+}
+function buildControls() {
+  const list=$('controls');
+  list.replaceChildren();
+  for (const key of stageFields[state.stage]) {
+    const [title,min,max,step]=fields[key];
+    const row=document.createElement('div');row.className='field';
+    row.innerHTML='<label for="field-'+key+'">'+title+'</label><output aria-live="off" id="out-'+key+'" for="field-'+key+'"></output><input id="field-'+key+'" type="range" min="'+min+'" max="'+max+'" step="'+step+'">';
+    list.append(row);
+    $('field-'+key).addEventListener('input',(event)=>{
+      if(key==='angle') setPlaying(false);
+      state[key]=Number(event.target.value);
+      if(state.stage===3) evaluatePI();
+      draw();
+    });
+  }
+  const toggles={3:['integral','启用积分项'],5:['common','注入 SVPWM 公共分量']};
+  if(toggles[state.stage]){
+    const [key,label]=toggles[state.stage];
+    const row=document.createElement('label');row.className='toggle';
+    const input=document.createElement('input');input.type='checkbox';input.checked=state[key];
+    input.addEventListener('change',()=>{state[key]=input.checked;evaluatePI();draw()});
+    row.append(input,label);list.append(row);
+  }
+  if(state.stage===4){
+    const button=document.createElement('button');button.type='button';button.className='secondary';button.textContent='载入当前 PI 电压';
+    button.addEventListener('click',()=>{state.vd=0;state.vq=Math.round(pi.applied*1000)/1000;draw()});
+    list.append(button);
+  }
+}
+function selectStage(index) {
+  setPlaying(false);state.stage=index;
+  const s=stages[index];
+  for(const [i,tab] of [...nav.children].entries()) {
+    tab.setAttribute('aria-selected',String(i===index));tab.tabIndex=i===index?0:-1;
+  }
+  $('workbench').setAttribute('aria-labelledby','tab-'+index);
+  $('stage-group').textContent=s.group;$('stage-title').textContent=s.title;
+  $('lesson-title').textContent=s.lesson;$('lesson-copy').textContent=s.copy;$('lesson-task').textContent=s.task;
+  $('lesson-formula').textContent=s.formula;$('math').open=false;
+  $('control-note').textContent=controlNotes[index];
+  $('step').textContent=index===3?'单步':'步进 5°';
+  $('wave').dataset.scrub=String(index!==3);
+  $('wave').tabIndex=index===3?-1:0;
+  $('wave').setAttribute('role',index===3?'img':'slider');
+  if(index!==3){$('wave').setAttribute('aria-valuemin','0');$('wave').setAttribute('aria-valuemax','360')}
+  else for(const a of ['aria-valuemin','aria-valuemax','aria-valuenow','aria-valuetext']) $('wave').removeAttribute(a);
+  evaluatePI();
+  buildControls();draw();
+}
+function surface(id) {
+  const canvas=$(id), box=canvas.getBoundingClientRect();
+  const w=box.width,h=box.height,dpr=Math.min(window.devicePixelRatio||1,2);
+  const width=Math.round(w*dpr),height=Math.round(h*dpr);
+  if(canvas.width!==width||canvas.height!==height){canvas.width=width;canvas.height=height}
+  const ctx=canvas.getContext('2d');
+  ctx.setTransform(dpr,0,0,dpr,0,0);ctx.clearRect(0,0,w,h);
+  return {ctx,w,h};
+}
+function path(ctx,points,ink,width=1,dash=[]) {
+  if(!points.length)return;
+  ctx.beginPath();ctx.moveTo(...points[0]);for(const point of points.slice(1))ctx.lineTo(...point);
+  ctx.lineWidth=width;ctx.strokeStyle=ink;ctx.setLineDash(dash);ctx.stroke();ctx.setLineDash([]);
+}
+function label(ctx,value,x,y,ink=color.muted,size=13,align='left') {
+  ctx.fillStyle=ink;ctx.font=`${size}px system-ui, sans-serif`;ctx.textAlign=align;ctx.textBaseline='middle';ctx.fillText(value,x,y);
+}
+function circle(ctx,x,y,r,ink,fill) {
+  ctx.beginPath();ctx.arc(x,y,r,0,2*Math.PI);
+  if(fill){ctx.fillStyle=fill;ctx.fill()} if(ink){ctx.strokeStyle=ink;ctx.lineWidth=1;ctx.stroke()}
+}
+function arrow(ctx,from,to,ink,width=2) {
+  const len=Math.hypot(to[0]-from[0],to[1]-from[1]);if(len<2)return;
+  const angle=Math.atan2(to[1]-from[1],to[0]-from[0]),tip=Math.min(10,len/2);
+  path(ctx,[from,to],ink,width);
+  ctx.beginPath();ctx.moveTo(...to);
+  for(const phi of [-.53,.53])ctx.lineTo(to[0]-tip*Math.cos(angle+phi),to[1]-tip*Math.sin(angle+phi));
+  ctx.closePath();ctx.fillStyle=ink;ctx.fill();
+}
+function axesScene(ctx,w,h,i,v) {
+  const stage=state.stage, isPhase=stage===0, isVoltage=stage===4, isPark=stage===2;
+  const center=[w/2,h/2+2],radius=Math.min(w*.35,h*.385);
+  const dot=(mag,t)=>[center[0]+mag*Math.cos(t),center[1]-mag*Math.sin(t)];
+  const gridSize=24;
+  for(let x=center[0]%gridSize;x<w;x+=gridSize)path(ctx,[[x,0],[x,h]],'#172536');
+  for(let y=center[1]%gridSize;y<h;y+=gridSize)path(ctx,[[0,y],[w,y]],'#172536');
+  circle(ctx,...center,radius,'#49617a','#0e1926');
+  circle(ctx,...center,radius*.70,'#30465a');
+  circle(ctx,...center,radius*.35,'#273a4e');
+  if(isPhase){
+    for(let j=0;j<12;j++){
+      const angle=j*Math.PI/6;
+      path(ctx,[dot(radius*.87,angle),dot(radius*.98,angle)],'#35516a',6);
+    }
+    const theta=rad(state.angle)/7;
+    circle(ctx,...center,radius*.52,'#3d6474','#132737');
+    for(let j=0;j<14;j++){
+      const angle=theta+j*Math.PI/7;
+      path(ctx,[dot(radius*.43,angle),dot(radius*.50,angle)],j%2?color.x:color.y,5);
+    }
+    for(let k=0;k<3;k++){
+      const t=k*Math.PI*2/3, val=i.abc[k];
+      path(ctx,[dot(radius*.55,t),dot(radius,t)],'#405469',1,[4,5]);
+      arrow(ctx,dot(radius*.67,t),dot(radius*.67+val*radius*.23,t),phaseColors[k],4);
+      const point=dot(radius+19,t);
+      label(ctx,'ABC'[k],...point,phaseColors[k],16,'center');
+    }
+    label(ctx,'定子 12 槽 · 转子 14 极',13,18,color.muted,12);
+    return;
+  }
+  const axis = (theta,name,ink,len=radius)=>{
+    arrow(ctx,dot(len,theta+Math.PI),dot(len,theta),ink,1.3);
+    label(ctx,name,...dot(len+16,theta),ink,14,'center');
+  };
+  axis(0,'α',color.x);
+  axis(Math.PI/2,'β',color.y);
+  const e=rad(state.angle+state.offset);
+  if(isPark||isVoltage){
+    axis(e,'d',color.b,radius*.81);
+    axis(e+Math.PI/2,'q',color.c,radius*.81);
+  }
+  const vals=isVoltage?[v.a,v.b]:[i.a,i.b];
+  const scale=isVoltage?radius*.86/Math.max(4,Math.hypot(state.vd,state.vq)):radius*.66;
+  const tip=[center[0]+scale*vals[0],center[1]-scale*vals[1]];
+  const proj=isPark?dot(i.d*scale,e):[tip[0],center[1]];
+  path(ctx,[center,proj,tip],isPark?color.b:color.x,1.6,[5,4]);
+  if(isPark)path(ctx,[center,dot(i.q*scale,e+Math.PI/2),tip],color.c,1.4,[5,4]);
+  else path(ctx,[center,[center[0],tip[1]],tip],color.y,1.4,[5,4]);
+  arrow(ctx,center,tip,color.a,4);
+  circle(ctx,...center,3,null,color.text);
+  label(ctx,isVoltage?'电压空间矢量':'电流空间矢量',13,18,color.a,13);
+}
+function piScene(ctx,w,h) {
+  if (w<430){
+    label(ctx,'给定减少误差，电压推动电流',15,24,color.text,15);
+  }else{
+    label(ctx,'给定 Iq*  →  误差  →  PI  →  电压限幅  →  绕组电流 Iq',w/2,29,color.text,17,'center');
+  }
+  const scale=Math.max(.024,Math.abs(pi.raw),Math.abs(pi.integral),Math.abs(pi.p),voltageLimit()*.14);
+  const left=w<430?70:111,right=w-69,mid=(left+right)/2,x=(v)=>mid+(right-left)*.49*v/scale;
+  path(ctx,[[mid,51],[mid,h-33]],'#3b5068',1,[4,4]);
+  const rows=[['P 项',pi.p,color.x],['I 项',state.integral?pi.integral:0,color.c],['电压指令',pi.raw,color.b],['限幅后',pi.applied,pi.saturated?color.y:color.a]];
+  rows.forEach(([name,value,ink],j)=>{
+    const y=70+j*(h-120)/3;
+    label(ctx,name,12,y,color.text,13);
+    path(ctx,[[left,y],[right,y]],'#243448',12);
+    path(ctx,[[mid,y],[x(value),y]],ink,10);
+    label(ctx,fmt(value,3)+' V',w-10,y,ink,13,'right');
+  });
+}
+function pwmScene(ctx,w,h,duty) {
+  const left=45,right=w-21,width=right-left;
+  for(let j=0;j<=4;j++){
+    const x=left+width*j/4;
+    path(ctx,[[x,36],[x,h-30]],'#26384b',1,[4,4]);
+    label(ctx,[ '0','25','50','75','100%' ][j],x,h-16,color.muted,11,'center');
+  }
+  label(ctx,'一个中心对齐 PWM 周期',14,17,color.text,13);
+  for(const [i,d] of duty.entries()){
+    const y=60+i*(h-125)/3*1.45,hi=y,lo=y+29;
+    const on=left+width*(1-d)/2,off=right-width*(1-d)/2;
+    label(ctx,'ABC'[i],19,y+14,phaseColors[i],15,'center');
+    if(d>0){ctx.fillStyle=phaseColors[i]+'28';ctx.fillRect(on,hi,off-on,29)}
+    path(ctx,d===0?[[left,lo],[right,lo]]:d===1?[[left,hi],[right,hi]]:[[left,lo],[on,lo],[on,hi],[off,hi],[off,lo],[right,lo]],phaseColors[i],2.8);
+  }
+}
+const series = (name,ink,value)=>({name,ink,value});
+function chartSeries(){
+  const n=state.stage;
+  if(n===0)return phases.map((p,j)=>series(p,phaseColors[j],(t)=>currents(t).abc[j]));
+  if(n===1||n===2){
+    const trace=[series('iα',color.x,(t)=>currents(t).a),series('iβ',color.y,(t)=>currents(t).b)];
+    return n===2?trace.concat(series('Id',color.b,(t)=>currents(t).d),series('Iq',color.c,(t)=>currents(t).q)):trace;
+  }
+  if(n===3)return [series('给定 Iq*',color.b,(x)=>x.ref),series('反馈 Iq',color.a,(x)=>x.i)];
+  if(n===4)return ['Va','Vb','Vc'].map((p,j)=>series(p,phaseColors[j],(t)=>voltages(t).abc[j]));
+  return [series('给定 Vab',color.x,(t)=>{const v=voltages(t);return v.abc[0]-v.abc[1]}),
+    series('有效 Vab',color.a,(t)=>{const v=voltages(t);return v.avg[0]-v.avg[1]})];
+}
+const plotMargins={left:48,right:25};
+function waveChart(traces) {
+  const {ctx,w,h}=surface('wave'),isPI=state.stage===3;
+  const left=plotMargins.left,right=w-plotMargins.right,top=16,bottom=h-24;
+  const samples=isPI?pi.samples:Array.from({length:121},(_,j)=>j*3);
+  const plotValues=traces.map((line)=>samples.map(line.value));
+  const limit=Math.max(isPI?1.12:state.stage>=4?2:1.05,...plotValues.flat().map(Math.abs))*1.06;
+  const start=isPI?samples[0].t:0;
+  const end=isPI?Math.max(start+.03,pi.t):360;
+  const axesLimit=Math.floor(limit*10)/10;
+  const y=(v)=>top+(bottom-top)*(1-v/limit)/2;
+  const x=(t)=>left+(right-left)*(t-start)/(end-start);
+  for(const v of [-axesLimit,-axesLimit/2,0,axesLimit/2,axesLimit]){
+    path(ctx,[[left,y(v)],[right,y(v)]],v===0?'#42576c':color.grid);
+    if(v===0||Math.abs(v)===axesLimit)label(ctx,fmt(v,1),left-6,y(v),color.muted,11,'right');
+  }
+  for(let j=0;j<=4;j++){
+    const time=start+(end-start)*j/4;
+    path(ctx,[[x(time),top],[x(time),bottom]],color.grid);
+    label(ctx,isPI?fmt(time*1000,0)+' ms':time+'°',x(time),h-10,color.muted,11,'center');
+  }
+  for(const [k,line] of traces.entries()){
+    const points=samples.map((sample,j)=>[x(isPI?sample.t:sample),y(plotValues[k][j])]);
+    const dash=(state.stage===2&&k<2)||(state.stage===5&&k===1)?[5,4]:[];
+    path(ctx,points,line.ink,dash.length?1.5:2,dash);
+    if(isPI)circle(ctx,...points.at(-1),3,null,line.ink);
+  }
+  if(!isPI){
+    path(ctx,[[x(state.angle),top],[x(state.angle),bottom]],'#e8f2ff',1,[3,4]);
+    traces.forEach((line)=>circle(ctx,x(state.angle),y(line.value(state.angle)),3.2,'#0d1621',line.ink));
+  }
+}
+function legend(id,entries) {
+  const markup=entries.map(([name,ink])=>`<span class="key" style="--key:${ink}">${name}</span>`).join('');
+  if($(id).innerHTML!==markup)$(id).innerHTML=markup;
+}
+function readouts(data) {
+  const box=$('readouts');
+  if(!box.children.length) {
+    for(let i=0;i<3;i++) {
+      const div=document.createElement('div');div.className='metric';div.innerHTML='<span></span><output aria-live="off"></output>';box.append(div);
+    }
+  }
+  data.forEach(([name,value,ink],i)=>{
+    const [heading,reading]=box.children[i].children;
+    if(heading.textContent!==name)heading.textContent=name;
+    if(reading.value!==value)reading.value=value;
+    reading.style.setProperty('--ink',ink);
+  });
+}
+const aMetric=(name,v,ink)=>[name,fmt(v)+' A',ink];
+const vMetric=(name,v,ink)=>[name,fmt(v,3)+' V',ink];
+function draw() {
+  const n=state.stage,i=currents(state.angle),v=voltages(state.angle);
+  const {ctx,w,h}=surface('scene');
+  const sceneLabels=[
+    ['三相电流和 '+fmt(i.abc.reduce((sum,value)=>sum+value,0))+' A', [['A 相',color.a],['B 相',color.b],['C 相',color.c]]],
+    ['定子平面的电流投影', [['电流矢量',color.a],['α 轴',color.x],['β 轴',color.y]]],
+    ['旋转坐标内的电流投影', [['电流矢量',color.a],['d 轴',color.b],['q 轴',color.c]]],
+    [pi.saturated?'触发电压限幅':'当前未触发限幅',[['比例',color.x],['积分',color.c],['限幅后电压',pi.saturated?color.y:color.a]]],
+    ['转子电压指令转换到定子平面',[['电压矢量',color.a],['d 轴',color.b],['q 轴',color.c]]],
+    [v.clipped?'桥臂占空比削顶':'三相高侧开关脉冲',[['A 相',color.a],['B 相',color.b],['C 相',color.c]]]
+  ];
+  if(n===3)piScene(ctx,w,h);else if(n===5)pwmScene(ctx,w,h,v.duty);else axesScene(ctx,w,h,i,v);
+  const [caption,keys]=sceneLabels[n];
+  if($('scene-caption').textContent!==caption)$('scene-caption').textContent=caption;
+  $('scene').setAttribute('aria-label',n===0?'三相绕组电流方向和大小，'+caption:caption);
+  legend('scene-legend',keys);
+  const metrics=[
+    i.abc.map((item,j)=>aMetric([ 'Ia · 重建', 'Ib · 采样', 'Ic · 采样'][j],item,phaseColors[j])),
+    [aMetric('iα',i.a,color.x),aMetric('iβ',i.b,color.y),aMetric('矢量长度',Math.hypot(i.a,i.b),color.a)],
+    [aMetric('Id · d 轴',i.d,color.b),aMetric('Iq · q 轴',i.q,color.c),['估计角 θ̂',fmt(((state.angle+state.offset)%360+360)%360,0)+'°',color.a]],
+    [aMetric('反馈 Iq',pi.i,color.a),aMetric('跟踪误差',pi.error,color.b),vMetric('限幅后 Vq',pi.applied,pi.saturated?color.y:color.x)],
+    v.abc.map((item,j)=>vMetric(['Va','Vb','Vc'][j],item,phaseColors[j])),
+    v.duty.map((d,j)=>['D'+'abc'[j]+' · 占空比',fmt(d*100,1)+'%',phaseColors[j]])
+  ];
+  readouts(metrics[n]);
+  const waveLabel=n===3?'锁轴响应 · 最近 30 ms · A':n===5?'A–B 相间平均电压 · V':n===4?'三相电压 · V':'一个电周期内的电流 · A';
+  $('wave-caption').textContent=n===3?waveLabel:waveLabel+' · 拖动定位';
+  $('wave').setAttribute('aria-label',n===3?waveLabel:waveLabel+'，使用方向键调整电角度');
+  if(n!==3){
+    $('wave').setAttribute('aria-valuenow',Math.round(state.angle));
+    $('wave').setAttribute('aria-valuetext',fmt(state.angle,0)+' 度');
+  }
+  const traces=chartSeries();
+  waveChart(traces);
+  legend('wave-legend',traces.map((t)=>[t.name,t.ink]));
+  if(n===5)$('control-note').textContent=controlNotes[n]+' 当前 Vab = '+fmt(v.avg[0]-v.avg[1])+' V。';
+  for(const key of stageFields[n]){
+    $('field-'+key).value=state[key];$('out-'+key).value=fieldValue(key);
+  }
+}
+let frame=null,lastTime=null,elapsed=0;
+function setPlaying(playing) {
+  state.playing=playing;
+  $('play').textContent=playing?'暂停':'播放';
+  $('play').setAttribute('aria-pressed',String(playing));
+  if(frame!==null)cancelAnimationFrame(frame);
+  frame=null;lastTime=null;elapsed=0;
+  if(playing)frame=requestAnimationFrame(animate);
+}
+function animate(time){
+  const dt=lastTime===null?0:Math.min((time-lastTime)/1000,.05);
+  lastTime=time;
+  if(state.stage===3){
+    elapsed+=dt*.08/constants.Ts;
+    while(elapsed>=1){tickPI();elapsed--}
+    if(pi.t>=.16){setPlaying(false);draw();return}
+  }else state.angle=(state.angle+dt*80)%360;
+  draw();frame=requestAnimationFrame(animate);
+}
+function scrub(angle){
+  setPlaying(false);state.angle=clamp(angle,0,360);draw();
+}
+$('play').addEventListener('click',()=>{
+  if(state.stage===3&&!state.playing&&pi.t>=.16)resetPI();
+  setPlaying(!state.playing);
+});
+$('step').addEventListener('click',()=>{
+  setPlaying(false);
+  if(state.stage===3)tickPI();else state.angle=(state.angle+5)%360;
+  draw();
+});
+$('reset').addEventListener('click',()=>{
+  setPlaying(false);
+  // Reset the active experiment without sending the learner back to the first tab.
+  for(const key of stageFields[state.stage])state[key]=initial[key];
+  if(state.stage===3)state.integral=initial.integral;
+  if(state.stage===5)state.common=initial.common;
+  if(state.stage<2)state.direct=initial.direct;
+  if(state.stage===3) resetPI();
+  selectStage(state.stage);
+});
+const wave=$('wave');
+function scrubPointer(e){
+  const box=wave.getBoundingClientRect();
+  scrub(Math.round((e.clientX-box.left-plotMargins.left)/(box.width-plotMargins.left-plotMargins.right)*360));
+}
+wave.addEventListener('pointerdown',(e)=>{
+  if(state.stage===3||e.button!==0)return;
+  wave.setPointerCapture(e.pointerId);scrubPointer(e);
+});
+wave.addEventListener('pointermove',(e)=>{
+  if(state.stage!==3&&wave.hasPointerCapture(e.pointerId))scrubPointer(e);
+});
+wave.addEventListener('keydown',(e)=>{
+  const targets={ArrowLeft:state.angle-1,ArrowDown:state.angle-1,ArrowRight:state.angle+1,ArrowUp:state.angle+1,Home:0,End:360};
+  if(state.stage!==3&&e.key in targets){e.preventDefault();scrub(targets[e.key])}
+});
+const experiments = {
+  park:{stage:2,values:{angle:36,amp:.8,direct:0,offset:0}},
+  offset:{stage:2,values:{angle:36,amp:.8,direct:0,offset:30}},
+  limit:{stage:3,values:{reference:1,bus:.15,integral:true}}
+};
+for(const button of document.querySelectorAll('.experiment')){
+  button.addEventListener('click',()=>{
+    const preset=experiments[button.dataset.experiment];
+    Object.assign(state,preset.values);
+    if(preset.stage===3) resetPI();
+    selectStage(preset.stage);
+    $('tab-'+preset.stage).focus({preventScroll:true});
+    nav.scrollIntoView({block:'start',behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'instant':'smooth'});
+    if(preset.stage===3)setPlaying(true);
+  });
+}
+const responses={phase:'三相测量轴固定在定子上，转动时三个投影会不断变化。试试 Park 页的播放。',dq:'答对了。坐标与电流矢量一起转，d、q 轴上的两个投影就可以保持固定。',duty:'三相占空比随合成电压的方向改变。试试 SVPWM 页，转动电角度看脉宽。'};
+for(const button of $('quiz').querySelectorAll('button')){
+  button.addEventListener('click',()=>{
+    for(const choice of $('quiz').querySelectorAll('button'))choice.setAttribute('aria-pressed',String(choice===button));
+    $('quiz-result').textContent=responses[button.dataset.answer];
+  });
+}
+resetPI();selectStage(0);
+const resize=new ResizeObserver(draw);resize.observe($('scene'));resize.observe(wave);
+</script>
+</body>
+</html>
