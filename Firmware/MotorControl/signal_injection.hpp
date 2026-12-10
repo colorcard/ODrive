@@ -70,9 +70,9 @@ inline float iq_frequency_limit(float sample_rate, float bandwidth, float resist
     }
     // Bounded, low-current feedforward extends the pitch range without
     // opening the q-axis current loop or increasing its feedback gain. Keep
-    // at least ten ticks per period and stay below the winding R/L pole.
-    return std::min({sample_rate / 10.0f, resistance / (two_pi * inductance),
-                     4.0f * bandwidth / two_pi});
+    // at least eight ticks per period and stay below the winding R/L pole.
+    return std::min({sample_rate / 8.0f, resistance / (two_pi * inductance),
+                     5.0f * bandwidth / two_pi});
 }
 
 inline float iq_peak_limit(float frequency, float bandwidth, float sample_rate) {
