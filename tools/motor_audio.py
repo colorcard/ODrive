@@ -20,7 +20,13 @@ ODE_TO_JOY = (
     ("E2", 1.5), ("D2", 0.5), ("D2", 2),
 )
 NOTE_HZ = {"C2": 65.406, "D2": 73.416, "E2": 82.407, "F2": 87.307, "G2": 97.999}
-PITCH_MULTIPLIERS = {"sequence": 1, "bright": 4, "treble": 8, "treble-up": 8 * 2 ** (4 / 12)}
+MELODY_PRESETS = {
+    "sequence": (1, 0.050),
+    "bright": (4, 0.020),
+    "treble": (8, 0.020),
+    "treble-up": (8 * 2 ** (4 / 12), 0.020),
+    "treble-octave": (16 * 2 ** (4 / 12), 0.010),
+}
 
 
 def play_note(axis, frequency, amplitude, duration, *, q_axis=False):
@@ -71,7 +77,7 @@ def main():
     parser.add_argument("--serial-number", required=True)
     parser.add_argument("--confirm-bench", action="store_true",
                         help="Confirm the fixed, unloaded motor and low-current bench are ready")
-    parser.add_argument("demo", choices=("single", *PITCH_MULTIPLIERS))
+    parser.add_argument("demo", choices=("single", *MELODY_PRESETS))
     args = parser.parse_args()
     if not args.confirm_bench:
         parser.error("Remove propellers and other loads, fix the motor, confirm low-current limits, then pass --confirm-bench")
@@ -87,8 +93,7 @@ def main():
     # The host supplies the next note only after the preceding session disarms.
     # The firmware generates every sample within a note.
     q_axis = args.demo != "sequence"
-    pitch = PITCH_MULTIPLIERS[args.demo]
-    peak = 0.020 if q_axis else 0.05
+    pitch, peak = MELODY_PRESETS[args.demo]
     beat_seconds = 0.36 if q_axis else 0.32
     max_hz = axis.motor_audio.maximum_iq_frequency if q_axis else axis.motor_audio.maximum_frequency
     highest_note = pitch * max(NOTE_HZ.values())

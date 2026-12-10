@@ -75,12 +75,22 @@ inline float iq_frequency_limit(float sample_rate, float bandwidth, float resist
                      5.0f * bandwidth / two_pi});
 }
 
-inline float iq_peak_limit(float frequency, float bandwidth, float sample_rate) {
+inline float iq_peak_limit(float frequency, float bandwidth, float sample_rate, bool extended_pitch) {
+    if (extended_pitch) {
+        return min_amplitude;
+    }
     if (frequency > 2.0f * bandwidth / two_pi) {
         return max_treble_iq;
     }
     return frequency > frequency_limit(sample_rate, bandwidth) ? max_high_pitch_iq :
            maximum_amplitude(Target::iq_current);
+}
+
+inline float sampled_winding_slope(float resistance, float inductance, float period) {
+    // With PWM voltage held for one sample, i[n+1] = a*i[n] + (1-a)*v[n]/R.
+    // Invert this step using the current and previous reference samples.
+    const float a = std::exp(-resistance * period / inductance);
+    return resistance * (a / (1.0f - a));
 }
 
 struct Request {

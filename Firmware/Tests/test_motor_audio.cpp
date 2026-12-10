@@ -333,7 +333,7 @@ TEST_CASE("signal injection: pitch range and independent voltage-mode guards") {
     Session test;
     CHECK_FALSE(test.axis.audio.start_injection(MotorAudio::TARGET_IQ_CURRENT, 330.0f, 0.05f, 0.2f));
     CHECK(test.axis.audio.start_injection(MotorAudio::TARGET_VQ_VOLTAGE, 330.0f, 0.006f, 0.2f));
-    CHECK(test.axis.audio.get_maximum_iq_frequency() == doctest::Approx(1000.0));
+    CHECK(test.axis.audio.get_maximum_iq_frequency() == doctest::Approx(2000.0));
     CHECK(signal_injection::iq_frequency_limit(8000.0f, 600.0f, 0.115f, 15.49e-6f) ==
           doctest::Approx(3000.0f / signal_injection::two_pi));
     CHECK(signal_injection::iq_frequency_limit(8000.0f, 1300.0f, 0.115f, 100.e-6f) ==
@@ -344,6 +344,10 @@ TEST_CASE("signal injection: pitch range and independent voltage-mode guards") {
     CHECK_FALSE(treble.axis.audio.start_injection(MotorAudio::TARGET_IQ_CURRENT, 987.77f, 0.021f, 0.2f));
     CHECK_FALSE(treble.axis.audio.start_injection(MotorAudio::TARGET_IQ_CURRENT, 1001.0f, 0.020f, 0.2f));
     CHECK(treble.axis.audio.start_injection(MotorAudio::TARGET_IQ_CURRENT, 987.77f, 0.020f, 0.2f));
+    Session octave;
+    CHECK_FALSE(octave.axis.audio.start_injection(MotorAudio::TARGET_IQ_CURRENT, 1975.54f, 0.011f, 0.2f));
+    CHECK_FALSE(octave.axis.audio.start_injection(MotorAudio::TARGET_IQ_CURRENT, 2001.0f, 0.010f, 0.2f));
+    CHECK(octave.axis.audio.start_injection(MotorAudio::TARGET_IQ_CURRENT, 1975.54f, 0.010f, 0.2f));
     signal_injection::CurrentLoop loop;
     loop.target = Target::vq_voltage;
     loop.direct_current_limit = 0.12f;
@@ -356,4 +360,21 @@ TEST_CASE("signal injection: pitch range and independent voltage-mode guards") {
         accepted = loop.valid_direct_current(0.15f, 0.0f);
     }
     CHECK_FALSE(accepted);  // sustained orthogonal current still trips
+}
+
+TEST_CASE("signal injection: sampled winding feedforward tracks a near 2 kHz tone") {
+    constexpr float resistance = 0.11495f;
+    constexpr float inductance = 15.49e-6f;
+    constexpr float period = 1.0f / 8000.0f;
+    const float a = std::exp(-resistance * period / inductance);
+    const float slope = signal_injection::sampled_winding_slope(resistance, inductance, period);
+    float current = 0.0f;
+    float previous = 0.0f;
+    for (int sample = 1; sample <= 320; ++sample) {
+        const float target = 0.01f * std::sin(sample * period * signal_injection::two_pi * 1975.54f);
+        const float voltage = resistance * target + slope * (target - previous);
+        current = a * current + (1.0f - a) * voltage / resistance;
+        CHECK(std::abs(current - target) < 1.0e-6f);
+        previous = target;
+    }
 }

@@ -51,6 +51,7 @@ public:
 
 private:
     bool encoder_ready() const;
+    bool extended_pitch_iq(signal_injection::Request request) const;
     Error check_axis() const;
     void finish(Status status, StopReason reason, Error error = ERROR_NONE);
     void fault(Error error);
@@ -72,6 +73,7 @@ private:
     float inductance_ = 0.0f;
     float bandwidth_ = 0.0f;
     float volts_per_amp_ = 0.0f;
+    float feedforward_slope_ = 0.0f;
     int32_t cpr_ = 0;
     int32_t direction_ = 0;
     int32_t offset_ = 0;

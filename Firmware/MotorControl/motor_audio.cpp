@@ -68,9 +68,16 @@ float MotorAudio::get_maximum_voltage_frequency() const {
 
 float MotorAudio::get_maximum_iq_frequency() const {
     const auto& config = axis_.motor_.config_;
-    return std::max(get_maximum_frequency(), signal_injection::iq_frequency_limit(
+    // The additional octave uses sampled winding feedforward and a smaller
+    // current request. Leave at least four control samples per tone cycle.
+    return std::max(get_maximum_frequency(), 2.0f * signal_injection::iq_frequency_limit(
         current_meas_hz, config.current_control_bandwidth, config.phase_resistance,
         config.phase_inductance));
+}
+
+bool MotorAudio::extended_pitch_iq(signal_injection::Request request) const {
+    const float standard_limit = std::max(get_maximum_frequency(), 0.5f * get_maximum_iq_frequency());
+    return request.target == signal_injection::Target::iq_current && request.frequency > standard_limit;
 }
 
 float MotorAudio::frequency_limit(signal_injection::Target target) const {
@@ -106,7 +113,7 @@ bool MotorAudio::start_injection(uint32_t target, float frequency, float amplitu
                                                 static_cast<signal_injection::Target>(target)};
         const bool bad_iq_peak = request.target == signal_injection::Target::iq_current &&
             request.amplitude > signal_injection::iq_peak_limit(frequency,
-                axis_.motor_.config_.current_control_bandwidth, current_meas_hz);
+                axis_.motor_.config_.current_control_bandwidth, current_meas_hz, extended_pitch_iq(request));
         if (!signal_injection::valid_request(request, frequency_limit(request.target)) || bad_iq_peak) {
             request_error_ = ERROR_INVALID_PARAMETER;
             return false;
@@ -194,6 +201,7 @@ void MotorAudio::fault(Error error) {
 bool MotorAudio::run() {
     auto& motor = axis_.motor_;
     auto& foc = motor.current_control_;
+    bool extended_pitch;
     CRITICAL_SECTION() {
         // An AxisState write alone cannot authorize an audio session.
         if (status_ != STATUS_QUEUED) {
@@ -218,11 +226,13 @@ bool MotorAudio::run() {
         pole_pairs_ = motor.config_.pole_pairs;
         const auto target = request_.target;
         high_pitch_iq_ = high_pitch_iq(request_);
+        extended_pitch = extended_pitch_iq(request_);
         volts_per_amp_ = resistance_ + signal_injection::two_pi * request_.frequency * inductance_;
         const float requested_voltage = signal_injection::is_voltage(target)
             ? request_.amplitude : request_.amplitude * volts_per_amp_;
         const bool bad_iq_peak = target == signal_injection::Target::iq_current &&
-            request_.amplitude > signal_injection::iq_peak_limit(request_.frequency, bandwidth_, current_meas_hz);
+            request_.amplitude > signal_injection::iq_peak_limit(
+                request_.frequency, bandwidth_, current_meas_hz, extended_pitch);
         if (!signal_injection::valid_request(request_, frequency_limit(target)) || bad_iq_peak ||
             !(std::isfinite(resistance_) && resistance_ > 0.0f &&
               std::isfinite(inductance_) && inductance_ > 0.0f) ||
@@ -254,6 +264,10 @@ bool MotorAudio::run() {
         status_ = STATUS_QUALIFYING;
     }
 
+    // Set up the coefficient in the axis thread while the bridge is disarmed.
+    feedforward_slope_ = extended_pitch
+        ? signal_injection::sampled_winding_slope(resistance_, inductance_, current_meas_period)
+        : inductance_ / current_meas_period;
     axis_.set_step_dir_active(false);
     while (status_ == STATUS_QUALIFYING || status_ == STATUS_READY || get_is_playing()) {
         if (status_ == STATUS_READY) {
@@ -403,10 +417,10 @@ void MotorAudio::update() {
                stopping ? STOP_REASON_REQUESTED : STOP_REASON_DURATION);
         return;
     }
-    // At standstill the d-axis plant is R + Ls. Feed forward the reference
+    // At standstill the winding plant is R + Ls. Feed forward the reference
     // voltage so that the low-gain correction does not have to build the tone.
     const float feedforward = direct_voltage ? 0.0f : resistance_ * signal_.reference +
-        (inductance_ / current_meas_period) * (signal_.reference - previous_reference);
+        feedforward_slope_ * (signal_.reference - previous_reference);
     const auto cmd = signal_injection::route(target, signal_.reference, feedforward);
     idq_ = {cmd.id, cmd.iq};
     feedforward_voltage_ = {cmd.vd, cmd.vq};
