@@ -75,6 +75,7 @@ set(firmware_sources
     MotorControl/low_level.cpp
     MotorControl/axis.cpp
     MotorControl/motor.cpp
+    MotorControl/motor_audio.cpp
     MotorControl/thermistor.cpp
     MotorControl/encoder.cpp
     MotorControl/endstop.cpp

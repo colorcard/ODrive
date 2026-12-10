@@ -440,6 +440,19 @@ void ODrive::control_loop_cb(uint32_t timestamp) {
     // 每个轴按“估计 → 外环 → 转矩/电流给定 → 电流环”的顺序执行；
     // 后级只消费前级本拍写入的 OutputPort，读不到新值就会报估计/给定错误。
     for (auto& axis: axes) {
+        if (axis.current_state_ == Axis::AXIS_STATE_MOTOR_AUDIO) {
+            const uint16_t audio_start = sample_TIM13();
+            axis.motor_audio_.update();
+            const uint16_t audio_end = sample_TIM13();
+            const uint32_t audio_ticks = audio_end >= audio_start
+                ? audio_end - audio_start : CONTROL_TIMER_PERIOD_TICKS - audio_start + audio_end;
+            axis.motor_audio_.max_update_ticks_ =
+                std::max(axis.motor_audio_.max_update_ticks_, audio_ticks);
+            MEASURE_TIME(axis.task_times_.current_controller_update)
+                axis.motor_.current_control_.update(timestamp);
+            continue;
+        }
+
         MEASURE_TIME(axis.task_times_.sensorless_estimator_update)
             axis.sensorless_estimator_.update();
 

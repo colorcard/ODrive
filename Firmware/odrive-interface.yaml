@@ -540,6 +540,7 @@ interfaces:
           general_lockin: LockinConfig
           can: CanConfig
       motor: Motor
+      motor_audio: MotorAudio
       controller: Controller
       encoder: Encoder
       acim_estimator: AcimEstimator
@@ -567,6 +568,51 @@ interfaces:
     functions:
       watchdog_feed:
         doc: Feed the watchdog to prevent watchdog timeouts.
+
+  ODrive.MotorAudio:
+    c_is_class: True
+    attributes:
+      status:
+        type: readonly Status
+        c_getter: get_status()
+        brief: Lifecycle of the most recent audio request.
+      error:
+        type: readonly Error
+        c_getter: get_error()
+        brief: Fault that terminated the most recent accepted request.
+      request_error:
+        type: readonly Error
+        c_getter: get_request_error()
+        brief: Why the last start request was refused.
+      stop_reason: {type: readonly StopReason, c_getter: get_stop_reason()}
+      is_playing: {type: readonly bool, c_getter: get_is_playing()}
+      elapsed_time: {type: readonly float32, unit: s, c_getter: get_elapsed_time()}
+      actual_frequency: {type: readonly float32, unit: Hz, c_getter: get_actual_frequency()}
+      actual_amplitude: {type: readonly float32, unit: A, c_getter: get_actual_amplitude()}
+      maximum_frequency: {type: readonly float32, unit: Hz, c_getter: get_maximum_frequency()}
+      phase: {type: readonly float32, unit: rad, c_getter: get_phase()}
+      Id_setpoint: {type: readonly float32, unit: A, c_getter: get_id_setpoint()}
+      Id_measured: {type: readonly float32, unit: A, c_getter: telemetry_.id}
+      Iq_measured: {type: readonly float32, unit: A, c_getter: telemetry_.iq}
+      Vd: {type: readonly float32, unit: V, c_getter: telemetry_.vd}
+      Vq: {type: readonly float32, unit: V, c_getter: telemetry_.vq}
+      voltage_saturated: {type: readonly bool, c_getter: telemetry_.saturated}
+      feedback_valid: {type: readonly bool, c_getter: telemetry_.valid, brief: A FOC sample was captured in the current or most recent session.}
+      shaft_velocity: {type: readonly float32, unit: turn/s}
+      current_limited: readonly bool
+      voltage_limited: readonly bool
+      max_update_ticks: readonly uint32
+    functions:
+      start:
+        doc: Queue a finite d-axis injection from idle. Parameters are per-session and never saved.
+        in:
+          frequency: {type: float32, doc: Frequency in Hz. At least 20 Hz and at most maximum_frequency, with additional voltage margin checks.}
+          amplitude: {type: float32, doc: Peak d-axis current in A. Range 0.01 to 0.20 before derating.}
+          duration: {type: float32, doc: Total playback time in seconds, including fades. Range 0.05 to 3.0.}
+        out: {accepted: bool}
+      stop:
+        doc: Cancel qualification or request a fade to zero and disarm. Safety faults disarm immediately.
+        out: {accepted: bool}
 
   ODrive.Axis.LockinConfig:
     c_is_class: False
@@ -1520,6 +1566,46 @@ valuetypes:
       SIMPLE:
         doc: CANSimple, an ODrive-specific protocol for basic functionality
 
+  ODrive.MotorAudio.Status:
+    values:
+      IDLE:
+      QUEUED:
+      QUALIFYING:
+      READY:
+      PLAYING:
+      STOPPING:
+      COMPLETED:
+      STOPPED:
+      FAULT:
+
+  ODrive.MotorAudio.Error:
+    values:
+      NONE:
+      BUSY:
+      INVALID_PARAMETER:
+      NOT_REQUESTED:
+      MOTOR_NOT_READY:
+      ENCODER:
+      AXIS_FAULT:
+      WATCHDOG:
+      VOLTAGE:
+      LIMIT:
+      MOVEMENT:
+      CONFIG_CHANGED:
+      CURRENT_FEEDBACK:
+      OVER_CURRENT:
+      UNEXPECTED_IQ:
+      TRACKING:
+      SATURATION:
+
+  ODrive.MotorAudio.StopReason:
+    values:
+      NONE:
+      DURATION:
+      REQUESTED:
+      STATE_CHANGED:
+      FAULT:
+
   ODrive.Axis.AxisState: # TODO: remove redundant "Axis" in name
     values:
       UNDEFINED:
@@ -1578,6 +1664,9 @@ valuetypes:
         brief: Rotate the motor for 30s to calibrate hall sensor edge offsets
         doc:
           The phase offset is not calibrated at this time, so the map is only relative
+      MOTOR_AUDIO:
+        value: 15
+        doc: Isolated d-axis current injection. Can only be entered by motor_audio.start from idle.
 
   ODrive.Encoder.Mode:
     values:

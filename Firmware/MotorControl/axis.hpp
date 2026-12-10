@@ -11,6 +11,7 @@ class Axis;
 #include "trapTraj.hpp"
 #include "endstop.hpp"
 #include "mechanical_brake.hpp"
+#include "motor_audio.hpp"
 #include "low_level.h"
 #include "utils.hpp"
 #include "task_timer.hpp"
@@ -177,6 +178,7 @@ public:
     SensorlessEstimator& sensorless_estimator_;
     Controller& controller_;
     OpenLoopController open_loop_controller_;
+    MotorAudio motor_audio_{*this};
     Motor& motor_;
     TrapezoidalTrajectory& trap_traj_;
     Endstop& min_endstop_;

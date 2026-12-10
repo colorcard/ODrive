@@ -172,6 +172,10 @@ ODriveIntf::MotorIntf::Error FieldOrientedController::get_alpha_beta_output(
             v_current_control_integral_d_ += Ierr_d * (i_gain * current_meas_period);
             v_current_control_integral_q_ += Ierr_q * (i_gain * current_meas_period);
         }
+        if (motor_audio_feedback_) {
+            *motor_audio_feedback_ = {Id, Iq, mod_d * mod_to_V, mod_q * mod_to_V,
+                                     mod_scalefactor < 1.0f, true};
+        }
 
     } else {
         // 电压控制模式：直接把 Vd、Vq 给定换算成调制量（用于云台电机等）

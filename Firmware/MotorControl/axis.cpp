@@ -469,36 +469,41 @@ bool Axis::run_idle_loop() {
 void Axis::run_state_machine_loop() {
     for (;;) {
         // 若有新的状态请求，就据此组装任务链（task_chain_）
-        if (requested_state_ != AXIS_STATE_UNDEFINED) {
-            size_t pos = 0;
-            if (requested_state_ == AXIS_STATE_STARTUP_SEQUENCE) {
-                if (config_.startup_motor_calibration)
+        CRITICAL_SECTION() {
+            if (requested_state_ != AXIS_STATE_UNDEFINED) {
+                if (requested_state_ != AXIS_STATE_MOTOR_AUDIO) {
+                    motor_audio_.cancel_queued();
+                }
+                size_t pos = 0;
+                if (requested_state_ == AXIS_STATE_STARTUP_SEQUENCE) {
+                    if (config_.startup_motor_calibration)
+                        task_chain_[pos++] = AXIS_STATE_MOTOR_CALIBRATION;
+                    if (config_.startup_encoder_index_search && encoder_.config_.use_index)
+                        task_chain_[pos++] = AXIS_STATE_ENCODER_INDEX_SEARCH;
+                    if (config_.startup_encoder_offset_calibration)
+                        task_chain_[pos++] = AXIS_STATE_ENCODER_OFFSET_CALIBRATION;
+                    if (config_.startup_homing)
+                        task_chain_[pos++] = AXIS_STATE_HOMING;
+                    if (config_.startup_closed_loop_control)
+                        task_chain_[pos++] = AXIS_STATE_CLOSED_LOOP_CONTROL;
+                    task_chain_[pos++] = AXIS_STATE_IDLE;
+                } else if (requested_state_ == AXIS_STATE_FULL_CALIBRATION_SEQUENCE) {
                     task_chain_[pos++] = AXIS_STATE_MOTOR_CALIBRATION;
-                if (config_.startup_encoder_index_search && encoder_.config_.use_index)
-                    task_chain_[pos++] = AXIS_STATE_ENCODER_INDEX_SEARCH;
-                if (config_.startup_encoder_offset_calibration)
+                    if (encoder_.config_.mode == ODriveIntf::EncoderIntf::MODE_HALL)
+                        task_chain_[pos++] = AXIS_STATE_ENCODER_HALL_POLARITY_CALIBRATION;
+                    if (encoder_.config_.use_index)
+                        task_chain_[pos++] = AXIS_STATE_ENCODER_INDEX_SEARCH;
                     task_chain_[pos++] = AXIS_STATE_ENCODER_OFFSET_CALIBRATION;
-                if (config_.startup_homing)
-                    task_chain_[pos++] = AXIS_STATE_HOMING;
-                if (config_.startup_closed_loop_control)
-                    task_chain_[pos++] = AXIS_STATE_CLOSED_LOOP_CONTROL;
-                task_chain_[pos++] = AXIS_STATE_IDLE;
-            } else if (requested_state_ == AXIS_STATE_FULL_CALIBRATION_SEQUENCE) {
-                task_chain_[pos++] = AXIS_STATE_MOTOR_CALIBRATION;
-                if (encoder_.config_.mode == ODriveIntf::EncoderIntf::MODE_HALL)
-                    task_chain_[pos++] = AXIS_STATE_ENCODER_HALL_POLARITY_CALIBRATION;
-                if (encoder_.config_.use_index)
-                    task_chain_[pos++] = AXIS_STATE_ENCODER_INDEX_SEARCH;
-                task_chain_[pos++] = AXIS_STATE_ENCODER_OFFSET_CALIBRATION;
-                task_chain_[pos++] = AXIS_STATE_IDLE;
-            } else if (requested_state_ != AXIS_STATE_UNDEFINED) {
-                task_chain_[pos++] = requested_state_;
-                task_chain_[pos++] = AXIS_STATE_IDLE;
+                    task_chain_[pos++] = AXIS_STATE_IDLE;
+                } else if (requested_state_ != AXIS_STATE_UNDEFINED) {
+                    task_chain_[pos++] = requested_state_;
+                    task_chain_[pos++] = AXIS_STATE_IDLE;
+                }
+                task_chain_[pos++] = AXIS_STATE_UNDEFINED;  // TODO: 这里缺少越界检查
+                requested_state_ = AXIS_STATE_UNDEFINED;
+                // 自动清除“非法状态”错误，允许重新请求
+                error_ &= ~ERROR_INVALID_STATE;
             }
-            task_chain_[pos++] = AXIS_STATE_UNDEFINED;  // TODO: 这里缺少越界检查
-            requested_state_ = AXIS_STATE_UNDEFINED;
-            // 自动清除“非法状态”错误，允许重新请求
-            error_ &= ~ERROR_INVALID_STATE;
         }
 
         // 注意：current_state 是 task_chain_[0] 的引用
@@ -589,6 +594,10 @@ void Axis::run_state_machine_loop() {
                     goto invalid_state_label;
                 watchdog_feed();
                 status = run_closed_loop_control_loop();
+            } break;
+
+            case AXIS_STATE_MOTOR_AUDIO: {
+                status = motor_audio_.run();
             } break;
 
             case AXIS_STATE_IDLE: {
